@@ -35,6 +35,7 @@ import {
   serverNow,
   addDeviceHistory,
 } from './hospital_room_monitor_v9.data.js';
+import { ensureGrid, cellKey } from './hospital_room_monitor_v9.grid.js';
 
 function statusLabel(status) {
   if (status === STATUS.IN_USE) return 'in use';
@@ -601,7 +602,7 @@ export function renderCorridor() {
   const adminActions = isAdmin() ? `<div class="floor-manage-actions">
     ${resizing
       ? `<button class="btn-sm" data-action="corr-done">Done</button>`
-      : `<button class="btn-sm ghost" data-action="corr-resize">Resize floor</button>`}
+      : (isFree ? '' : `<button class="btn-sm ghost" data-action="corr-resize">Resize floor</button>`)}
     <button class="btn-sm ghost" data-action="edit-floor" data-floor="${currentFloor.id}">Edit Floor</button>
     <button class="btn-sm ghost" data-action="add-room">+ Add Room</button>
   </div>` : '';
@@ -637,7 +638,7 @@ export function renderCorridor() {
       ${isAdmin() ? `<button class="floor-tab-add admin-only" data-action="add-floor" title="Add floor/corridor">＋</button>` : ''}
     </div>
     ${resizing ? `<div class="corr-tip">Drag the floor's corners or edges to resize it.${isFree ? '' : ' Drag the round handle in the middle to change the hallway width.'} Click Done when finished.</div>` : ''}
-    ${isFree ? renderFreeFloor(currentFloor, floorRooms, resizing) : `<div class="floor-plan${resizing ? ' corr-resizing floor-resizing' : ''}" style="--corr-w:${Number(currentFloor.corridorWidth) || 60}px;${Number(currentFloor.viewWidth) ? `--floor-w:${Number(currentFloor.viewWidth)}px;` : ''}${Number(currentFloor.rowHeight) ? `--row-h:${Number(currentFloor.rowHeight)}px;` : ''}">
+    ${isFree ? renderGridFloor(currentFloor, floorRooms) : `<div class="floor-plan${resizing ? ' corr-resizing floor-resizing' : ''}" style="--corr-w:${Number(currentFloor.corridorWidth) || 60}px;${Number(currentFloor.viewWidth) ? `--floor-w:${Number(currentFloor.viewWidth)}px;` : ''}${Number(currentFloor.rowHeight) ? `--row-h:${Number(currentFloor.rowHeight)}px;` : ''}">
       ${resizing ? `<div class="corr-handle" data-corr-handle="1" title="Drag to change the hallway width" aria-label="Hallway width"></div>${['e', 'w', 's', 'se', 'sw'].map(h => `<span class="floor-rz ${h}" data-floor-rz="${h}" aria-hidden="true"></span>`).join('')}` : ''}
       <div class="cap"></div>
       ${rows}
@@ -646,88 +647,50 @@ export function renderCorridor() {
   </div>`;
 }
 
-// ── Custom (free canvas) floor layout ──────────────────────────────
-// floor.layout === 'free': rooms carry room.box {x,y,w,h} and the floor
-// carries floor.corridors [{id,x,y,w,h}], all in % of the canvas. The
-// canvas keeps a fixed shape (floor.aspect = height / width) so a layout
-// looks the same on every screen. Editing is admin-only (state.layoutEditing).
-export const FREE_DEFAULT_ASPECT = 0.55;
+// ── Floor plan (grid) layout ───────────────────────────────────────
+// See hospital_room_monitor_v9.grid.js for the data model. Each square is a
+// room card (same card as the straight view), a corridor, or empty floor.
+export function renderGridFloor(floor, floorRooms) {
+  const g = ensureGrid(floor, floorRooms);
+  const admin = isAdmin();
+  const halls = new Set(g.halls);
+  const byKey = new Map(floorRooms.map(room => [cellKey(room.cell.r, room.cell.c), room]));
+  const addingKey = admin && state.gridAdding?.floorId === floor.id ? state.gridAdding.key : null;
 
-export function renderFreeFloor(floor, floorRooms, resizing = false) {
-  const editing = isAdmin() && state.layoutEditing === floor.id;
-  const aspect = Number(floor.aspect) || FREE_DEFAULT_ASPECT;
-  const pct = v => `${Number(v) || 0}%`;
-  const selected = editing ? floorRooms.find(r => r.id === state.layoutSelected) : null;
-  const selCorId = editing && String(state.layoutSelected || '').startsWith('cor:') ? state.layoutSelected.slice(4) : null;
-  const handlesHTML = () => ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].map(h => `<span class="fmap-h ${h}" data-ff-handle="${h}" aria-hidden="true"></span>`).join('');
-
-  // Corridors: real shapes under the rooms. Admins resize them like rooms.
-  const corridorShapes = (Array.isArray(floor.corridors) ? floor.corridors : []).map(c => {
-    const style = `left:${pct(c.x)};top:${pct(c.y)};width:${pct(c.w)};height:${pct(c.h)};`;
-    const isSel = selCorId === c.id;
-    return `<div class="fmap-corr${isSel ? ' is-sel' : ''}" style="${style}" ${editing ? `data-ff-cid="${c.id}" role="button" tabindex="0" aria-label="Corridor${isSel ? ' (selected)' : ''}"` : 'aria-hidden="true"'}>
-      <span class="fmap-corr-label">Corridor</span>${isSel ? handlesHTML() : ''}
-    </div>`;
-  }).join('');
-
-  const roomBoxes = floorRooms.map(room => {
-    const b = room.box || { x: 2, y: 2, w: 20, h: 30 };
-    const style = `left:${pct(b.x)};top:${pct(b.y)};width:${pct(b.w)};height:${pct(b.h)};`;
-    const c = getRoomStatusCounts(room);
-    const total = (c.free || 0) + (c.inuse || 0) + (c.not_available || 0);
-    // Colour = the room's state at a glance: any in use > any not available > free.
-    const tone = c.inuse ? 'inuse' : c.not_available ? 'na' : total ? 'free' : 'empty';
-    const line = c.inuse ? `${c.inuse} in use` : c.not_available ? `${c.not_available} not available` : total ? `${c.free} free` : 'No devices';
-    const sub = (c.inuse && c.free) ? `<span class="fm-room-sub2">${c.free} free</span>` : '';
-    const inner = `<span class="fm-room-name">${esc(room.name)}</span><span class="fm-room-sub">${line}</span>${sub}`;
-    if (!editing) {
-      return `<button type="button" class="fmap-room ${tone}" style="${style}" data-action="open-room" data-room="${room.id}" title="${esc(room.name)}: ${line}">${inner}</button>`;
-    }
-    const isSel = selected && selected.id === room.id;
-    const handles = isSel ? handlesHTML() : '';
-    return `<div class="fmap-room ${tone}${isSel ? ' is-sel' : ''}" style="${style}" data-ff-id="${room.id}" role="button" tabindex="0" aria-label="${esc(room.name)}${isSel ? ' (selected)' : ''}">${inner}${handles}</div>`;
-  }).join('');
-
-  let popover = '';
-  const selCor = selCorId ? (floor.corridors || []).find(c => c.id === selCorId) : null;
-  if (selCor) {
-    const below = selCor.y + selCor.h < 82;
-    const pos = below ? `top:calc(${pct(selCor.y + selCor.h)} + 8px);` : `top:calc(${pct(selCor.y)} - 46px);`;
-    popover = `<div class="fmap-pop" style="${pos}left:${pct(Math.min(selCor.x, 70))};"><span class="fmap-pop-t">Corridor</span><button class="btn-mini danger" data-action="ff-del-corridor" data-ff-id="${selCor.id}">Delete</button></div>`;
-  } else if (selected && selected.box) {
-    const b = selected.box;
-    const below = b.y + b.h < 82;
-    const pos = below ? `top:calc(${pct(b.y + b.h)} + 8px);` : `top:calc(${pct(b.y)} - 46px);`;
-    const left = `left:${pct(Math.min(b.x, 70))};`;
-    popover = state.layoutRenaming
-      ? `<div class="fmap-pop" style="${pos}${left}"><input class="field-input fmap-name" id="fmapName" value="${esc(selected.name)}" data-action="fmap-rename-save" aria-label="Room name" /><button class="btn-mini primary" data-action="fmap-rename-save">Save</button></div>`
-      : `<div class="fmap-pop" style="${pos}${left}">
-          <button class="btn-mini" data-action="fmap-rename">Rename</button>
-          <button class="btn-mini" data-action="fmap-open" data-room="${selected.id}">Open</button>
-          <button class="btn-mini danger" data-action="fm-delete" data-room="${selected.id}">Delete</button>
+  let cells = '';
+  for (let r = 0; r < g.rows; r++) {
+    for (let c = 0; c < g.cols; c++) {
+      const k = cellKey(r, c);
+      const room = byKey.get(k);
+      const attrs = `data-grid-cell="true" data-r="${r}" data-c="${c}"`;
+      if (room) {
+        cells += `<div class="gcell room" ${attrs}>${roomCardHTML(room, { draggable: admin })}</div>`;
+      } else if (halls.has(k)) {
+        cells += `<div class="gcell hall" ${attrs}>${admin ? `<button type="button" class="gcell-x" data-action="grid-unhall" data-r="${r}" data-c="${c}" title="Remove corridor" aria-label="Remove corridor">×</button><span class="drop-here">Drop room here</span>` : ''}</div>`;
+      } else if (addingKey === k) {
+        cells += `<div class="gcell empty adding" ${attrs}>
+          <input class="field-input" id="gridAddName" value="${esc(state.gridAdding.name || '')}" placeholder="Room name" data-action="grid-add-save" aria-label="Room name" />
+          <div class="gcell-btns"><button class="btn-mini primary" data-action="grid-add-save">Add</button><button class="btn-mini" data-action="grid-add-cancel">Cancel</button></div>
         </div>`;
+      } else {
+        cells += `<div class="gcell empty" ${attrs}>${admin ? `<div class="gcell-btns">
+            <button type="button" class="gbtn" data-action="grid-add-room" data-r="${r}" data-c="${c}">+ Room</button>
+            <button type="button" class="gbtn" data-action="grid-hall" data-r="${r}" data-c="${c}">Corridor</button>
+          </div><span class="drop-here">Drop room here</span>` : ''}</div>`;
+      }
+    }
   }
 
-  const toolbar = editing
-    ? `<div class="fmap-bar" role="toolbar" aria-label="Layout editor">
-        <span class="fmap-tip">Click a room or the corridor, then drag it or its corners. Drag on empty floor to draw a new room.</span>
-        <button class="btn-sm ghost" data-action="ff-add-corridor">+ Corridor</button>
-        <button class="btn-sm" data-action="ff-done">Done</button>
-      </div>`
-    : (isAdmin() && !resizing ? `<div class="fmap-bar quiet"><button class="btn-sm ghost" data-action="ff-edit">Edit layout</button></div>` : '');
+  const stepper = (label, kind, value) => `<span class="gstep"><span class="gstep-l">${label}</span>
+    <button type="button" class="gstep-b" data-action="grid-size" data-kind="${kind}" data-d="-1" aria-label="Remove a ${label === 'Columns' ? 'column' : 'row'}">−</button>
+    <b>${value}</b>
+    <button type="button" class="gstep-b" data-action="grid-size" data-kind="${kind}" data-d="1" aria-label="Add a ${label === 'Columns' ? 'column' : 'row'}">+</button></span>`;
+  const bar = admin ? `<div class="gplan-bar">
+      <span class="gplan-tip">Drag a room to move it. Click an empty square to add a room or corridor.</span>
+      ${stepper('Columns', 'cols', g.cols)}${stepper('Rows', 'rows', g.rows)}
+    </div>` : '';
 
-  const legend = editing ? '' : `<div class="fmap-legend">
-      <span><i class="free"></i>Free</span><span><i class="inuse"></i>Something in use</span><span><i class="na"></i>Not available</span>
-    </div>`;
-
-  return `${toolbar}
-    <div class="fmap-scroll" style="${Number(floor.viewWidth) ? `--floor-w:${Number(floor.viewWidth)}px;` : ''}">
-      <div class="fmap${editing ? ' editing' : ''}${resizing ? ' floor-resizing' : ''}" id="ffCanvas" data-floor="${floor.id}" style="padding-bottom:${(aspect * 100).toFixed(2)}%;">
-        ${resizing ? ['e', 'w', 's', 'se', 'sw'].map(h => `<span class="floor-rz ${h}" data-floor-rz="${h}" aria-hidden="true"></span>`).join('') : ''}
-        <div class="fmap-inner" data-ff-floor="1">${corridorShapes}${roomBoxes}${popover}<div class="fmap-draw" id="fmapDraw" hidden></div></div>
-      </div>
-    </div>
-    ${legend}`;
+  return `${bar}<div class="gplan-scroll"><div class="gplan${admin ? ' is-admin' : ''}" style="--gcols:${g.cols};">${cells}</div></div>`;
 }
 
 export function renderRoom(room) {

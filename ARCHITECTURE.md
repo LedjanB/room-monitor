@@ -43,6 +43,7 @@ around a room canvas); everyone else can update status and leave notes.
 | `hospital_room_monitor_v9.auth.js` | Login/session/user-management logic, built on Firebase Auth + a `/users` profile table. |
 | `hospital_room_monitor_v9.data.js` | App state: floors/rooms/devices/positions, load/save, real-time sync, the notification/activity log. |
 | `hospital_room_monitor_v9.render.js` | All HTML generation (`render()`, `renderRoom()`, `buildPanel()`, etc.) and drag-to-reposition logic. |
+| `hospital_room_monitor_v9.grid.js` | Floor plan (grid) data model: `ensureGrid()`, `firstEmptyCell()`, `cellKey()`. |
 | `hospital_room_monitor_v9.interaction.js` | Event wiring (one delegated click/input/change listener on `document`), all the button/modal actions, toast notifications. |
 | `hospital_room_monitor_v9.css` | All styling, including the responsive layer (see below). |
 | `firebase.json` | Hosting config (serves the repo root, ignores `node_modules`/`package.json`/etc.) + `no-cache` headers on everything, and points at `database.rules.json` for RTDB rules. |
@@ -446,26 +447,21 @@ would need rethinking if this ever handled anything actually sensitive or advers
 20. **Settings** (gear in the header): theme (stored per browser, `hrm-theme`), teammate
     popups on/off (`hrm-popups`), and Recently deleted for admins.
 21. **Floor plan layout.** `floor.layout` is `'corridor'` (default, the straight two-sided
-    view) or `'free'` ("Floor plan" in the UI). In floor plan mode each room has
-    `room.box {x,y,w,h}` in % of a canvas shaped by `floor.aspect` (height/width); the
-    corridor is just the floor left between rooms. Rooms are tinted by status (any in use =
-    red, any not available = orange, else green). `renderFreeFloor()` draws it. Admins use
-    Edit layout (`state.layoutEditing`, this tab only): click to select (handles + Rename /
-    Open / Delete popover), drag to move, handles to resize, drag on empty floor to draw a
-    new room (named straight away), Delete key removes. Everything snaps to a 1% grid and
-    to other rooms' walls. Walls behave like a real plan (`linkedWall()`): dragging one
-    side of a room also moves that side of every room lined up with it in an unbroken row,
-    and the facing side of rooms across that wall. That's how the corridor is widened. Switching to Floor plan runs `convertFloorToFree()` (left-side
-    rooms along the top, right-side along the bottom); switching back keeps the boxes.
+    view) or `'free'` ("Floor plan" in the UI). Floor plan is a grid of squares:
+    `floor.grid = {cols, rows, halls: ['r-c', ...]}` and `room.cell = {r, c}` (0-based).
+    Each square is a room (the same `roomCardHTML()` card as the straight view), a corridor
+    (`halls`) or empty floor. No edit mode: admins drag a card onto another square (empty or
+    corridor = move, room = swap), hover an empty square for "+ Room" / "Corridor", hover a
+    corridor square for × (remove), and use the Columns / Rows −/+ steppers (− only removes
+    the last column/row, and only if no room is in it). `ensureGrid()` in `grid.js` builds the
+    first grid from the straight layout (left rooms top row, corridor middle row, right rooms
+    bottom row) and gives any room without a valid, unique square the first empty one. It's
+    deterministic, so every tab gets the same result. Old free-canvas data (`room.box`,
+    `floor.corridors`, `floor.aspect`) is ignored and left in place.
 22. **Corridors.** Straight view: "Resize corridor" shows a handle that sets
-    `floor.corridorWidth` (px). Floor plan view: corridors are real shapes,
-    `floor.corridors [{id,x,y,w,h}]`, drawn under the rooms. In Edit layout (or via the
-    "Resize corridor" button, which opens the editor with the corridor selected) they're
-    selected, moved and resized with the same 8 handles as rooms; moving a corridor edge
-    pushes the row of rooms on that side (`corridorWall()` → `linkedWall()`/`applyWall()`).
-    "+ Corridor" adds another piece (for turns/branches), Delete removes one.
-23. **Resize floor.** The "Resize floor" button (admins, both layouts) shows handles on the
+    `floor.corridorWidth` (px). Floor plan view: corridor squares (see 21).
+23. **Resize floor.** The "Resize floor" button (admins, straight view only) shows handles on the
     floor's edges and bottom corners. Width → `floor.viewWidth` (px, the box is centred so
     it grows on both sides); height → `floor.rowHeight` (straight view, min room-card
-    height) or `floor.aspect` (floor plan). The straight view also shows the hallway-width
+    height). It also shows the hallway-width
     handle (`floor.corridorWidth`) in the same mode.

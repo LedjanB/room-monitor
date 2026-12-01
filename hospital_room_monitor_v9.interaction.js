@@ -45,6 +45,7 @@ import {
   getTrashList,
   pruneTrash,
 } from './hospital_room_monitor_v9.data.js';
+import { ensureGrid, cellKey, firstEmptyCell, GRID_MAX } from './hospital_room_monitor_v9.grid.js';
 import {
   render,
   renderLogin,
@@ -627,7 +628,7 @@ export function openAddRoomModal(side = 'left', slotIndex = null) {
 
 /** Adds a room on the current floor at a 1-based spot on one side.
  *  Returns the error message, or '' on success. */
-function addRoomAt(name, side, slotIndex) {
+function addRoomAt(name, side, slotIndex, cell = null) {
   const nameError = validateName(name, 'Room name');
   if (nameError) return nameError;
   const nameLower = name.toLowerCase();
@@ -637,8 +638,8 @@ function addRoomAt(name, side, slotIndex) {
   const id = uid('room');
   const room = { id, floorId: state.currentFloorId, name, side, pos: 9999, devices: [], notes: [] };
   const floor = floors.find(f => f.id === state.currentFloorId);
-  if (floor?.layout === 'free') room.box = freeSpotFor(floor);
   rooms.push(room);
+  if (floor?.layout === 'free') placeRoomOnGrid(floor, room, cell);
   moveRoomToSlot(id, side, slotIndex || 9999);
   return '';
 }
@@ -753,7 +754,6 @@ export function deleteRoom(roomId) {
       const index = rooms.findIndex(r => r.id === roomId);
       if (index !== -1) rooms.splice(index, 1);
       state.currentRoom = null;
-      if (state.layoutSelected === roomId) { state.layoutSelected = null; state.layoutRenaming = false; }
       render();
       saveState();
       if (document.getElementById('editFloorModal')?.classList.contains('open')) renderFloorManager();
@@ -846,8 +846,8 @@ function renderFloorManager() {
   }
   if (helpEl) {
     helpEl.textContent = isFree
-      ? 'Rooms drawn like a real floor plan. Close this and click Edit layout on the floor to move, resize or draw rooms.'
-      : 'Rooms on two sides of one straight corridor. Switch to Floor plan for turns, corners or any shape; it starts from this layout.';
+      ? 'Rooms on a grid of squares. On the floor, drag a room to another square, or click an empty square to add a room or a corridor.'
+      : 'Rooms on two sides of one straight corridor. Switch to Floor plan for turns or corners; it starts from this layout.';
   }
   const floorRooms = rooms.filter(room => room.floorId === floorId);
   const devices = floorRooms.reduce((sum, room) => sum + deviceCount(room), 0);
@@ -917,55 +917,88 @@ function renderFloorManager() {
   if (floorMgrRenaming) setTimeout(() => { const el = document.getElementById(`fmRename_${floorMgrRenaming}`); el?.focus(); el?.select(); }, 20);
 }
 
-// ── Custom floor layout (floor-plan map) ────────────────────────────
-// Rooms are rectangles on a floor (room.box, % of the canvas). The corridor
-// is simply the floor left between them. Admins edit with Edit layout:
-// click to select, drag to move, handles to resize, drag on empty floor to
-// draw a new room. Everything snaps to a 1% grid and to other rooms' walls.
-const FMAP_MIN = 5;      // smallest room, % of canvas
-const FMAP_SNAP = 1.2;   // wall-to-wall snap distance, %
-
 function ffClamp(v, lo, hi) { return Math.min(Math.max(v, lo), hi); }
 
-/** Snaps value v to the nearest of `targets` within FMAP_SNAP, else to the grid. */
-function snapTo(v, targets) {
-  let best = null;
-  targets.forEach(t => { if (Math.abs(t - v) <= FMAP_SNAP && (best === null || Math.abs(t - v) < Math.abs(best - v))) best = t; });
-  return best !== null ? best : Math.round(v);
+// ── Floor plan (grid) layout ───────────────────────────────────────
+// Data model and first-time conversion live in hospital_room_monitor_v9.grid.js.
+
+function currentGridFloor() {
+  const floor = floors.find(f => f.id === state.currentFloorId);
+  if (!floor || floor.layout !== 'free') return null;
+  const floorRooms = rooms.filter(r => r.floorId === floor.id);
+  ensureGrid(floor, floorRooms);
+  return { floor, floorRooms, g: floor.grid };
 }
 
-function wallTargets(floorId, exceptId) {
-  const xs = [0, 100];
-  const ys = [0, 100];
-  rooms.forEach(r => {
-    if (r.floorId !== floorId || r.id === exceptId || !r.box) return;
-    xs.push(r.box.x, r.box.x + r.box.w);
-    ys.push(r.box.y, r.box.y + r.box.h);
-  });
-  return { xs, ys };
-}
-
-/** First layout for a floor switched to Custom: left-side rooms along the
- *  top wall, right-side rooms along the bottom, the corridor between them.
- *  Same order as the straight view, so it matches what people know. */
 function convertFloorToFree(floor) {
-  const list = side => rooms.filter(r => r.floorId === floor.id && r.side === side).sort((a, b) => a.pos - b.pos);
-  const top = list('left');
-  const bottom = list('right');
-  const cols = Math.max(top.length, bottom.length, 1);
-  const w = 100 / cols;
-  const roomH = 38;
-  const place = (room, i, y) => {
-    if (room.box) return; // keep a layout made earlier
-    room.box = { x: Number((i * w).toFixed(2)), y, w: Number(w.toFixed(2)), h: roomH };
-  };
-  top.forEach((room, i) => place(room, i, 0));
-  bottom.forEach((room, i) => place(room, i, 100 - roomH));
-  if (!Array.isArray(floor.corridors) || !floor.corridors.length) {
-    floor.corridors = [{ id: uid('cor'), x: 0, y: roomH, w: 100, h: 100 - roomH * 2 }];
-  }
-  floor.aspect = Number(Math.min(0.9, Math.max(0.42, 1.6 / cols + 0.3)).toFixed(2));
+  ensureGrid(floor, rooms.filter(r => r.floorId === floor.id));
   floor.layout = 'free';
+}
+
+/** Puts a new room on the given square (or the first empty one) of a
+ *  floor-plan floor, adding a row if the grid is full. */
+function placeRoomOnGrid(floor, room, cell) {
+  const floorRooms = rooms.filter(r => r.floorId === floor.id && r.id !== room.id);
+  const g = ensureGrid(floor, floorRooms);
+  const taken = new Set(floorRooms.map(r => cellKey(r.cell.r, r.cell.c)));
+  let spot = cell && !taken.has(cellKey(cell.r, cell.c)) ? cell : firstEmptyCell(g, taken);
+  if (!spot) { g.rows += 1; spot = firstEmptyCell(g, taken); }
+  room.cell = { r: spot.r, c: spot.c };
+  g.halls = g.halls.filter(k => k !== cellKey(spot.r, spot.c));
+}
+
+function gridAddSave() {
+  const adding = state.gridAdding;
+  if (!adding || !isAdminRole()) return;
+  const input = document.getElementById('gridAddName');
+  const name = normalizeText(input?.value);
+  const [r, c] = adding.key.split('-').map(Number);
+  const error = addRoomAt(name, 'left', 9999, { r, c });
+  if (error) {
+    showToast(error, 'error');
+    input?.focus();
+    return;
+  }
+  state.gridAdding = null;
+  render();
+  saveState();
+  showToast(`${name} added.`);
+}
+
+function setGridHall(r, c, on) {
+  const cur = currentGridFloor();
+  if (!cur || !isAdminRole()) return;
+  const k = cellKey(r, c);
+  if (cur.floorRooms.some(room => cellKey(room.cell.r, room.cell.c) === k)) return;
+  cur.g.halls = cur.g.halls.filter(h => h !== k);
+  if (on) cur.g.halls.push(k);
+  render();
+  saveState();
+}
+
+/** + / − on Columns or Rows. Removes the last column/row, only if no room
+ *  is in it (corridor squares there just go away). */
+function resizeGrid(kind, d) {
+  const cur = currentGridFloor();
+  if (!cur || !isAdminRole()) return;
+  const { g, floorRooms } = cur;
+  const key = kind === 'cols' ? 'cols' : 'rows';
+  if (d > 0) {
+    if (g[key] >= GRID_MAX) { showToast(`Max ${GRID_MAX} ${key === 'cols' ? 'columns' : 'rows'}.`, 'info'); return; }
+    g[key] += 1;
+  } else {
+    if (g[key] <= 1) return;
+    const last = g[key] - 1;
+    const blocked = floorRooms.find(room => (key === 'cols' ? room.cell.c : room.cell.r) === last);
+    if (blocked) {
+      showToast(`Move ${blocked.name} out of the last ${key === 'cols' ? 'column' : 'row'} first.`, 'info');
+      return;
+    }
+    g[key] -= 1;
+    g.halls = g.halls.filter(h => { const [r, c] = h.split('-').map(Number); return r < g.rows && c < g.cols; });
+  }
+  render();
+  saveState();
 }
 
 function setFloorLayout(floorId, layout) {
@@ -974,23 +1007,10 @@ function setFloorLayout(floorId, layout) {
   if (!floor || (floor.layout || 'corridor') === layout) return;
   if (layout === 'free') convertFloorToFree(floor);
   else floor.layout = 'corridor'; // boxes are kept for switching back
-  if (state.layoutEditing === floorId) state.layoutEditing = null;
   render();
   saveState();
   renderFloorManager();
-  showToast(layout === 'free' ? 'Floor plan layout on. Click Edit layout on the floor to arrange rooms.' : 'Straight corridor layout on.');
-}
-
-/** Empty spot for a new room on a floor-plan floor. */
-function freeSpotFor(floor, w = 16, h = 26) {
-  const boxes = rooms.filter(r => r.floorId === floor.id && r.box).map(r => r.box);
-  const hits = (x, y) => boxes.some(b => x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y);
-  for (let y = 0; y + h <= 100; y += 2) {
-    for (let x = 0; x + w <= 100; x += 2) {
-      if (!hits(x, y)) return { x, y, w, h };
-    }
-  }
-  return { x: 42, y: 37, w, h };
+  showToast(layout === 'free' ? 'Floor plan layout on. Drag rooms to move them, click an empty square to add one.' : 'Straight corridor layout on.');
 }
 
 function nextRoomName(floorId) {
@@ -999,8 +1019,6 @@ function nextRoomName(floorId) {
   while (taken.has(`room ${n}`)) n += 1;
   return `Room ${n}`;
 }
-
-let ffDrag = null;
 
 // Straight corridor: drag the handle to change the corridor's width.
 let corrDrag = null;
@@ -1014,19 +1032,16 @@ function floorRzDown(event) {
   event.preventDefault();
   event.stopPropagation();
   const floor = floors.find(f => f.id === state.currentFloorId);
-  const box = h.closest('.floor-plan') || h.closest('.fmap-scroll') || h.closest('.fmap')?.closest('.fmap-scroll');
-  if (!floor || !box) return;
-  const free = floor.layout === 'free';
-  const sizeEl = free ? box : h.closest('.floor-plan');
+  const sizeEl = h.closest('.floor-plan');
+  if (!floor || !sizeEl) return;
   const rect = sizeEl.getBoundingClientRect();
-  const firstRow = !free ? sizeEl.querySelector('.floor-row') : null;
+  const firstRow = sizeEl.querySelector('.floor-row');
   floorRz = {
-    floor, free, el: sizeEl, dir: h.dataset.floorRz,
+    floor, el: sizeEl, dir: h.dataset.floorRz,
     startX: event.clientX, startY: event.clientY,
-    w: rect.width, h: rect.height,
+    w: rect.width,
     rowH: firstRow ? firstRow.getBoundingClientRect().height : 0,
-    rows: !free ? sizeEl.querySelectorAll('.floor-row').length : 0,
-    aspect: Number(floor.aspect) || 0.55,
+    rows: sizeEl.querySelectorAll('.floor-row').length,
   };
   h.classList.add('dragging');
 }
@@ -1041,15 +1056,8 @@ function floorRzMove(event) {
     d.el.style.setProperty('--floor-w', `${d.newW}px`);
   }
   if (d.dir.includes('s')) {
-    if (d.free) {
-      const width = d.newW || d.w;
-      d.newAspect = Number(ffClamp((d.h + dy) / width, 0.25, 2).toFixed(3));
-      const canvas = d.el.querySelector('.fmap');
-      if (canvas) canvas.style.paddingBottom = `${(d.newAspect * 100).toFixed(2)}%`;
-    } else {
-      d.newRowH = Math.round(ffClamp(d.rowH + dy / Math.max(1, d.rows), 70, 400));
-      d.el.style.setProperty('--row-h', `${d.newRowH}px`);
-    }
+    d.newRowH = Math.round(ffClamp(d.rowH + dy / Math.max(1, d.rows), 70, 400));
+    d.el.style.setProperty('--row-h', `${d.newRowH}px`);
   }
 }
 function floorRzUp() {
@@ -1059,7 +1067,6 @@ function floorRzUp() {
   document.querySelectorAll('.floor-rz.dragging').forEach(e => e.classList.remove('dragging'));
   let changed = false;
   if (d.newW && d.newW !== d.floor.viewWidth) { d.floor.viewWidth = d.newW; changed = true; }
-  if (d.newAspect && d.newAspect !== d.floor.aspect) { d.floor.aspect = d.newAspect; changed = true; }
   if (d.newRowH && d.newRowH !== d.floor.rowHeight) { d.floor.rowHeight = d.newRowH; changed = true; }
   if (changed) saveState();
 }
@@ -1091,283 +1098,6 @@ function corrPointerUp() {
     floor.corridorWidth = w;
     saveState();
   }
-}
-
-function ffPointerDown(event) {
-  if (event.button !== 0) return;
-  const canvas = event.target.closest?.('.fmap.editing');
-  if (!canvas || !isAdminRole()) return;
-  if (event.target.closest('.fmap-pop')) return;
-  const floor = floors.find(f => f.id === canvas.dataset.floor);
-  if (!floor) return;
-  const rect = canvas.getBoundingClientRect();
-  const at = e => ({ x: ((e.clientX - rect.left) / rect.width) * 100, y: ((e.clientY - rect.top) / rect.height) * 100 });
-  const roomEl = event.target.closest('.fmap-room');
-  event.preventDefault();
-
-  const corEl = !roomEl && event.target.closest('.fmap-corr');
-  if (corEl) {
-    const cor = (floor.corridors || []).find(c => c.id === corEl.dataset.ffCid);
-    if (!cor) return;
-    const handle = event.target.closest('[data-ff-handle]')?.dataset.ffHandle || null;
-    ffDrag = { mode: handle ? 'cresize' : 'cmove', handle, cor, floor, rect, at, start: at(event), orig: { ...cor }, el: corEl, moved: false };
-    if (handle) ffDrag.walls = handle.split('').map(side => corridorWall(cor, side));
-    corEl.classList.add('dragging');
-    return;
-  }
-
-  if (!roomEl) {
-    // Empty floor: draw a new room.
-    const start = at(event);
-    ffDrag = { mode: 'draw', floor, rect, at, start, cur: start, moved: false };
-    state.layoutSelected = null;
-    state.layoutRenaming = false;
-    return;
-  }
-  const room = rooms.find(r => r.id === roomEl.dataset.ffId);
-  if (!room) return;
-  if (!room.box) room.box = freeSpotFor(floor);
-  const handle = event.target.closest('[data-ff-handle]')?.dataset.ffHandle || null;
-  ffDrag = { mode: handle ? 'resize' : 'move', handle, room, floor, rect, at, start: at(event), orig: { ...room.box }, el: roomEl, moved: false };
-  if (handle) ffDrag.walls = handle.split('').map(side => linkedWall(room, side));
-  roomEl.classList.add('dragging');
-  try { roomEl.setPointerCapture(event.pointerId); } catch (e) { /* ignore */ }
-}
-
-function ffPointerMove(event) {
-  if (!ffDrag) return;
-  const p = ffDrag.at(event);
-  const dx = p.x - ffDrag.start.x;
-  const dy = p.y - ffDrag.start.y;
-  if (Math.abs(dx) + Math.abs(dy) > 0.4) ffDrag.moved = true;
-  if (!ffDrag.moved) return;
-
-  if (ffDrag.mode === 'cmove') {
-    const { orig, cor } = ffDrag;
-    cor.x = ffClamp(Math.round(orig.x + dx), 0, 100 - orig.w);
-    cor.y = ffClamp(Math.round(orig.y + dy), 0, 100 - orig.h);
-    Object.assign(ffDrag.el.style, { left: `${cor.x}%`, top: `${cor.y}%` });
-    const pop = document.querySelector('.fmap-pop'); if (pop) pop.hidden = true;
-    return;
-  }
-
-  if (ffDrag.mode === 'cresize') {
-    const { orig, cor } = ffDrag;
-    const CMIN = 2;
-    ffDrag.walls.forEach(w => {
-      const horizontal = w.side === 'n' || w.side === 's';
-      let target = Math.round(w.line + (horizontal ? dy : dx));
-      // keep the corridor itself at least CMIN
-      if (w.side === 's') target = ffClamp(target, orig.y + CMIN, 100);
-      if (w.side === 'n') target = ffClamp(target, 0, orig.y + orig.h - CMIN);
-      if (w.side === 'e') target = ffClamp(target, orig.x + CMIN, 100);
-      if (w.side === 'w') target = ffClamp(target, 0, orig.x + orig.w - CMIN);
-      if (w.rooms) {
-        applyWall(w.rooms, target);
-        const b = w.rooms.same[0].r.box;
-        const opp = { n: 's', s: 'n', e: 'w', w: 'e' }[w.side];
-        target = opp === 'n' ? b.y : opp === 's' ? b.y + b.h : opp === 'w' ? b.x : b.x + b.w; // where the rooms actually ended up
-        paintBoxes(w.rooms.same.concat(w.rooms.facing).map(x => x.r));
-      }
-      if (w.side === 's') cor.h = target - cor.y;
-      if (w.side === 'e') cor.w = target - cor.x;
-      if (w.side === 'n') { cor.h = orig.y + orig.h - target; cor.y = target; }
-      if (w.side === 'w') { cor.w = orig.x + orig.w - target; cor.x = target; }
-    });
-    Object.assign(ffDrag.el.style, { left: `${cor.x}%`, top: `${cor.y}%`, width: `${cor.w}%`, height: `${cor.h}%` });
-    const pop = document.querySelector('.fmap-pop'); if (pop) pop.hidden = true;
-    return;
-  }
-
-  if (ffDrag.mode === 'draw') {
-    ffDrag.cur = p;
-    const box = drawBox(ffDrag);
-    const el = document.getElementById('fmapDraw');
-    if (el) {
-      el.hidden = false;
-      Object.assign(el.style, { left: `${box.x}%`, top: `${box.y}%`, width: `${box.w}%`, height: `${box.h}%` });
-      el.textContent = box.w >= FMAP_MIN && box.h >= FMAP_MIN ? 'New room' : '';
-    }
-    return;
-  }
-
-  const { orig, room, handle } = ffDrag;
-  const box = room.box;
-  const t = wallTargets(room.floorId, room.id);
-  if (ffDrag.mode === 'move') {
-    let x = ffClamp(orig.x + dx, 0, 100 - orig.w);
-    let y = ffClamp(orig.y + dy, 0, 100 - orig.h);
-    // snap whichever edge is closest to a wall
-    const sx1 = snapTo(x, t.xs); const sx2 = snapTo(x + orig.w, t.xs) - orig.w;
-    x = Math.abs(sx1 - x) <= Math.abs(sx2 - x) ? sx1 : sx2;
-    const sy1 = snapTo(y, t.ys); const sy2 = snapTo(y + orig.h, t.ys) - orig.h;
-    y = Math.abs(sy1 - y) <= Math.abs(sy2 - y) ? sy1 : sy2;
-    box.x = ffClamp(x, 0, 100 - orig.w);
-    box.y = ffClamp(y, 0, 100 - orig.h);
-  } else {
-    const touched = new Set([room]);
-    ffDrag.walls.forEach(wall => {
-      const linked = new Set([...wall.same, ...wall.facing].map(x => x.r.id));
-      // snap only to walls of rooms that aren't moving with this one
-      const free = rooms.filter(r => r.floorId === room.floorId && r.box && !linked.has(r.id));
-      const xs = [0, 100, ...free.flatMap(r => [r.box.x, r.box.x + r.box.w])];
-      const ys = [0, 100, ...free.flatMap(r => [r.box.y, r.box.y + r.box.h])];
-      const horizontal = wall.side === 'n' || wall.side === 's';
-      const target = snapTo(wall.line + (horizontal ? dy : dx), horizontal ? ys : xs);
-      applyWall(wall, target);
-      wall.same.concat(wall.facing).forEach(x => touched.add(x.r));
-    });
-    paintBoxes([...touched]);
-  }
-  Object.assign(ffDrag.el.style, { left: `${box.x}%`, top: `${box.y}%`, width: `${box.w}%`, height: `${box.h}%` });
-  const pop = document.querySelector('.fmap-pop');
-  if (pop) pop.hidden = true;
-}
-
-/** A wall works like a real floor plan wall: dragging one side of a room also
- *  moves (1) the same side of every room lined up with it in an unbroken row,
- *  and (2) the facing side of rooms on the other side of that wall. So the
- *  whole row resizes together, and neighbours never overlap or leave gaps. */
-const EDGE_EPS = 0.35;
-function linkedWall(room, side) {
-  const horizontal = side === 'n' || side === 's'; // wall runs left-right
-  const edgeOf = (b, sd) => sd === 'n' ? b.y : sd === 's' ? b.y + b.h : sd === 'w' ? b.x : b.x + b.w;
-  const opposite = { n: 's', s: 'n', e: 'w', w: 'e' }[side];
-  const span = b => horizontal ? [b.x, b.x + b.w] : [b.y, b.y + b.h];
-  const line = edgeOf(room.box, side);
-  const pool = rooms.filter(r => r.floorId === room.floorId && r.box);
-  const same = [room];
-  let grew = true;
-  while (grew) {
-    grew = false;
-    pool.forEach(r => {
-      if (same.includes(r) || Math.abs(edgeOf(r.box, side) - line) > EDGE_EPS) return;
-      const [a1, a2] = span(r.box);
-      if (same.some(m => { const [b1, b2] = span(m.box); return a1 <= b2 + EDGE_EPS && a2 >= b1 - EDGE_EPS; })) { same.push(r); grew = true; }
-    });
-  }
-  const facing = pool.filter(r => !same.includes(r) && Math.abs(edgeOf(r.box, opposite) - line) <= EDGE_EPS
-    && same.some(m => { const [a1, a2] = span(r.box); const [b1, b2] = span(m.box); return Math.min(a2, b2) - Math.max(a1, b1) > EDGE_EPS; }));
-  return {
-    side, line,
-    same: same.map(r => ({ r, o: { ...r.box } })),
-    facing: facing.map(r => ({ r, o: { ...r.box } })),
-  };
-}
-
-/** Moves a linked wall to `target`, clamped so no room gets smaller than FMAP_MIN. */
-function applyWall(wall, target) {
-  const { side, line } = wall;
-  let lo = 0;
-  let hi = 100;
-  wall.same.forEach(({ o }) => {
-    if (side === 's') lo = Math.max(lo, o.y + FMAP_MIN);
-    if (side === 'n') hi = Math.min(hi, o.y + o.h - FMAP_MIN);
-    if (side === 'e') lo = Math.max(lo, o.x + FMAP_MIN);
-    if (side === 'w') hi = Math.min(hi, o.x + o.w - FMAP_MIN);
-  });
-  wall.facing.forEach(({ o }) => {
-    if (side === 's') hi = Math.min(hi, o.y + o.h - FMAP_MIN);
-    if (side === 'n') lo = Math.max(lo, o.y + FMAP_MIN);
-    if (side === 'e') hi = Math.min(hi, o.x + o.w - FMAP_MIN);
-    if (side === 'w') lo = Math.max(lo, o.x + FMAP_MIN);
-  });
-  const v = ffClamp(target, lo, hi);
-  const d = v - line;
-  wall.same.forEach(({ r, o }) => {
-    if (side === 's') r.box.h = o.h + d;
-    if (side === 'e') r.box.w = o.w + d;
-    if (side === 'n') { r.box.y = o.y + d; r.box.h = o.h - d; }
-    if (side === 'w') { r.box.x = o.x + d; r.box.w = o.w - d; }
-  });
-  wall.facing.forEach(({ r, o }) => {
-    if (side === 's') { r.box.y = o.y + d; r.box.h = o.h - d; }
-    if (side === 'n') r.box.h = o.h + d;
-    if (side === 'e') { r.box.x = o.x + d; r.box.w = o.w - d; }
-    if (side === 'w') r.box.w = o.w + d;
-  });
-}
-
-/** The rooms pushed by one side of a corridor: the row of rooms whose facing
- *  wall sits on that side (they move together, like dragging their wall). */
-function corridorWall(cor, side) {
-  const opposite = { n: 's', s: 'n', e: 'w', w: 'e' }[side];
-  const line = side === 'n' ? cor.y : side === 's' ? cor.y + cor.h : side === 'w' ? cor.x : cor.x + cor.w;
-  const horizontal = side === 'n' || side === 's';
-  const edgeOf = (b, sd) => sd === 'n' ? b.y : sd === 's' ? b.y + b.h : sd === 'w' ? b.x : b.x + b.w;
-  const [c1, c2] = horizontal ? [cor.x, cor.x + cor.w] : [cor.y, cor.y + cor.h];
-  const touching = rooms.find(r => r.floorId === state.currentFloorId && r.box
-    && Math.abs(edgeOf(r.box, opposite) - line) <= EDGE_EPS
-    && Math.min(c2, horizontal ? r.box.x + r.box.w : r.box.y + r.box.h) - Math.max(c1, horizontal ? r.box.x : r.box.y) > EDGE_EPS);
-  return { side, line, rooms: touching ? linkedWall(touching, opposite) : null };
-}
-
-function paintBoxes(list) {
-  list.forEach(r => {
-    const el = document.querySelector(`.fmap-room[data-ff-id="${r.id}"]`);
-    if (el) Object.assign(el.style, { left: `${r.box.x}%`, top: `${r.box.y}%`, width: `${r.box.w}%`, height: `${r.box.h}%` });
-  });
-}
-
-function drawBox(d) {
-  const t = wallTargets(d.floor.id, null);
-  const x1 = ffClamp(snapTo(Math.min(d.start.x, d.cur.x), t.xs), 0, 100);
-  const x2 = ffClamp(snapTo(Math.max(d.start.x, d.cur.x), t.xs), 0, 100);
-  const y1 = ffClamp(snapTo(Math.min(d.start.y, d.cur.y), t.ys), 0, 100);
-  const y2 = ffClamp(snapTo(Math.max(d.start.y, d.cur.y), t.ys), 0, 100);
-  return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
-}
-
-function ffPointerUp() {
-  if (!ffDrag) return;
-  const d = ffDrag;
-  ffDrag = null;
-  if (d.mode === 'cmove' || d.mode === 'cresize') {
-    d.el.classList.remove('dragging');
-    state.layoutSelected = `cor:${d.cor.id}`;
-    state.layoutRenaming = false;
-    render();
-    if (d.moved) saveState();
-    return;
-  }
-  if (d.mode === 'draw') {
-    if (!d.moved) { render(); return; } // click on empty floor = deselect
-    const box = drawBox(d);
-    if (box.w < FMAP_MIN || box.h < FMAP_MIN) { render(); return; }
-    const name = nextRoomName(d.floor.id);
-    const id = uid('room');
-    rooms.push({ id, floorId: d.floor.id, name, side: 'left', pos: 9999, devices: [], notes: [], box });
-    normalizeRoomPositions(d.floor.id, 'left');
-    state.layoutSelected = id;
-    state.layoutRenaming = true; // type the real name straight away
-    render();
-    saveState();
-    return;
-  }
-  d.el.classList.remove('dragging');
-  if (!d.moved) {
-    state.layoutSelected = d.room.id;
-    state.layoutRenaming = false;
-    render();
-    return;
-  }
-  state.layoutSelected = d.room.id;
-  render();
-  saveState();
-}
-
-function fmapRenameSave() {
-  const room = rooms.find(r => r.id === state.layoutSelected);
-  const input = document.getElementById('fmapName');
-  if (!room || !input) return;
-  const name = normalizeText(input.value);
-  const nameError = validateName(name, 'Room name');
-  const dup = rooms.some(r => r.id !== room.id && r.floorId === room.floorId && r.name?.toLowerCase() === name.toLowerCase());
-  if (nameError || dup) { showToast(nameError || 'A room with that name already exists on this floor.', 'error'); input.focus(); return; }
-  room.name = name;
-  state.layoutRenaming = false;
-  render();
-  saveState();
 }
 
 function floorMgrChanged(message) {
@@ -1534,7 +1264,7 @@ function moveRoomToSlot(roomId, targetSide, targetIndex) {
 
 function clearRoomDropState() {
   document.body.classList.remove('dragging-room');
-  document.querySelectorAll('.room-slot').forEach(slot => slot.classList.remove('drag-over'));
+  document.querySelectorAll('.room-slot, .gcell').forEach(slot => slot.classList.remove('drag-over'));
 }
 
 function handleRoomDragStart(event) {
@@ -1549,21 +1279,23 @@ function handleRoomDragStart(event) {
   }
 }
 
+const DROP_TARGET = '[data-room-slot="true"], [data-grid-cell="true"]';
+
 function handleRoomDragOver(event) {
-  const slot = event.target?.closest?.('[data-room-slot="true"]');
+  const slot = event.target?.closest?.(DROP_TARGET);
   if (!slot || !draggedRoomId || state.currentRoom) return;
   event.preventDefault();
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
 }
 
 function handleRoomDragEnter(event) {
-  const slot = event.target?.closest?.('[data-room-slot="true"]');
+  const slot = event.target?.closest?.(DROP_TARGET);
   if (!slot || !draggedRoomId || state.currentRoom) return;
   slot.classList.add('drag-over');
 }
 
 function handleRoomDragLeave(event) {
-  const slot = event.target?.closest?.('[data-room-slot="true"]');
+  const slot = event.target?.closest?.(DROP_TARGET);
   if (!slot) return;
   const related = event.relatedTarget;
   if (related && slot.contains(related)) return;
@@ -1571,7 +1303,7 @@ function handleRoomDragLeave(event) {
 }
 
 function handleRoomDrop(event) {
-  const slot = event.target?.closest?.('[data-room-slot="true"]');
+  const slot = event.target?.closest?.(DROP_TARGET);
   if (!slot || !draggedRoomId || state.currentRoom) return;
   event.preventDefault();
   slot.classList.remove('drag-over');
@@ -1579,6 +1311,17 @@ function handleRoomDrop(event) {
   if (!room) {
     clearRoomDropState();
     draggedRoomId = null;
+    return;
+  }
+  if (slot.dataset.gridCell === 'true') {
+    const moved = moveRoomToCell(room, Number(slot.dataset.r), Number(slot.dataset.c));
+    clearRoomDropState();
+    document.querySelectorAll('[data-room-draggable="true"]').forEach(el => el.classList.remove('dragging-room'));
+    draggedRoomId = null;
+    if (!moved) return;
+    render();
+    saveState();
+    showToast('Room moved.');
     return;
   }
   const targetSide = slot.dataset.side;
@@ -1598,6 +1341,20 @@ function handleRoomDrop(event) {
   render();
   saveState();
   showToast('Room layout updated.');
+}
+
+/** Floor plan: drop a room on a square. Empty or corridor square: the room
+ *  moves there. Another room: the two swap places. */
+function moveRoomToCell(room, r, c) {
+  const cur = currentGridFloor();
+  if (!cur || room.floorId !== cur.floor.id) return false;
+  const from = room.cell;
+  if (from && from.r === r && from.c === c) return false;
+  const other = cur.floorRooms.find(x => x.id !== room.id && x.cell.r === r && x.cell.c === c);
+  if (other) other.cell = { r: from.r, c: from.c };
+  room.cell = { r, c };
+  cur.g.halls = cur.g.halls.filter(h => h !== cellKey(r, c));
+  return true;
 }
 
 function handleRoomDragEnd() {
@@ -1886,7 +1643,6 @@ function handleClick(event) {
   if (actionEl && ['INPUT', 'SELECT', 'TEXTAREA'].includes(actionEl.tagName)) return;
 
   if (action === 'close-panel' && actionEl.id === 'panelBg' && target !== actionEl) return;
-  if (action === 'open-room' && actionEl.closest('.fmap.editing')) return;
 
   if (action === 'do-login') {
     const username = document.getElementById('loginUser')?.value || '';
@@ -2038,50 +1794,19 @@ const actionHandlers = {
   'save-panel': target => { savePanel(getDeviceId(target), target.dataset.room); showToast('Changes saved.'); },
   'start-edit-name': target => startEditDevName(getDeviceId(target), target.dataset.room),
   'save-dev-name': target => saveDevName(getDeviceId(target), target.dataset.room),
-  'ff-edit': () => { state.corridorResizing = null; state.layoutEditing = state.currentFloorId; state.layoutCorridor = false; state.layoutSelected = null; state.layoutRenaming = false; render(); },
-  'ff-done': () => { state.layoutEditing = null; state.layoutSelected = null; state.layoutRenaming = false; state.layoutCorridor = false; render(); showToast('Layout saved.'); },
-  'corr-resize': () => { state.corridorResizing = state.currentFloorId; state.layoutEditing = null; render(); },
+  'corr-resize': () => { state.corridorResizing = state.currentFloorId; render(); },
   'corr-done': () => { state.corridorResizing = null; render(); showToast('Floor size saved.'); },
-  'ff-corridor': () => {
-    const floor = floors.find(f => f.id === state.currentFloorId);
-    state.layoutEditing = state.currentFloorId;
-    state.layoutCorridor = false;
-    state.layoutRenaming = false;
-    const first = (floor?.corridors || [])[0];
-    state.layoutSelected = first ? `cor:${first.id}` : null;
+  'grid-add-room': target => {
+    if (!isAdminRole()) return;
+    state.gridAdding = { floorId: state.currentFloorId, key: `${target.dataset.r}-${target.dataset.c}`, name: nextRoomName(state.currentFloorId) };
     render();
-    if (!first) showToast('No corridor yet. Click + Corridor to add one.', 'info');
+    setTimeout(() => { const el = document.getElementById('gridAddName'); el?.focus(); el?.select(); }, 20);
   },
-  'ff-add-corridor': () => {
-    const floor = floors.find(f => f.id === state.currentFloorId);
-    if (!floor || !isAdminRole()) return;
-    if (!Array.isArray(floor.corridors)) floor.corridors = [];
-    const spot = freeSpotFor(floor, 30, 12);
-    const cor = { id: uid('cor'), ...spot };
-    floor.corridors.push(cor);
-    state.layoutSelected = `cor:${cor.id}`;
-    render();
-    saveState();
-  },
-  'ff-del-corridor': target => {
-    const floor = floors.find(f => f.id === state.currentFloorId);
-    if (!floor || !isAdminRole()) return;
-    floor.corridors = (floor.corridors || []).filter(c => c.id !== target.dataset.ffId);
-    state.layoutSelected = null;
-    render();
-    saveState();
-  },
-  'fmap-rename': () => { state.layoutRenaming = true; render(); },
-  'fmap-rename-save': () => fmapRenameSave(),
-  'fmap-open': target => { state.layoutEditing = null; state.layoutSelected = null; openRoom(target.dataset.room); },
-  'ff-aspect': target => {
-    const floor = floors.find(f => f.id === state.currentFloorId);
-    if (!floor || !isAdminRole()) return;
-    const next = (Number(floor.aspect) || 0.55) + Number(target.dataset.dir) * 0.08;
-    floor.aspect = Number(Math.min(1.6, Math.max(0.3, next)).toFixed(2));
-    render();
-    saveState();
-  },
+  'grid-add-save': () => gridAddSave(),
+  'grid-add-cancel': () => { state.gridAdding = null; render(); },
+  'grid-hall': target => setGridHall(Number(target.dataset.r), Number(target.dataset.c), true),
+  'grid-unhall': target => setGridHall(Number(target.dataset.r), Number(target.dataset.c), false),
+  'grid-size': target => resizeGrid(target.dataset.kind, Number(target.dataset.d)),
   'set-floor-layout': target => setFloorLayout(state.editingFloorId, target.dataset.value),
   'open-settings': () => { renderSettings(); document.getElementById('settingsModal')?.classList.add('open'); },
   'set-theme': target => { setThemePref(target.dataset.value); renderSettings(); },
@@ -2473,19 +2198,8 @@ export function initApp() {
         return;
       }
     }
-    if (event.key === 'Enter' && target?.dataset?.action === 'fmap-rename-save') { fmapRenameSave(); return; }
-    if (state.layoutEditing && state.layoutSelected && !['INPUT', 'TEXTAREA'].includes(target?.tagName)) {
-      if (event.key === 'Escape' && !document.querySelector('.modal-bg.open')) { state.layoutSelected = null; state.layoutRenaming = false; render(); return; }
-      if ((event.key === 'Delete' || event.key === 'Backspace') && !document.querySelector('.modal-bg.open')) {
-        event.preventDefault();
-        if (String(state.layoutSelected).startsWith('cor:')) {
-          document.querySelector(`[data-action="ff-del-corridor"]`)?.click();
-        } else {
-          deleteRoom(state.layoutSelected);
-        }
-        return;
-      }
-    }
+    if (event.key === 'Enter' && target?.dataset?.action === 'grid-add-save') { gridAddSave(); return; }
+    if (event.key === 'Escape' && target?.id === 'gridAddName') { state.gridAdding = null; render(); return; }
     if (event.key === 'Enter' && target?.dataset?.action === 'fm-add-save') { fmAddSave(target.dataset.side); return; }
     if (event.key === 'Enter' && target?.dataset?.action === 'fm-rename-save') { fmRenameSave(target.dataset.room); return; }
     if (target?.dataset?.action === 'save-dev-sn' && event.key === 'Enter') {
@@ -2565,16 +2279,12 @@ export function initApp() {
   document.addEventListener('drop', handleRoomDrop);
   document.addEventListener('dragend', handleRoomDragEnd);
   document.addEventListener('click', handleClick);
-  document.addEventListener('pointerdown', ffPointerDown);
   document.addEventListener('pointerdown', floorRzDown, true);
   document.addEventListener('pointermove', floorRzMove);
   document.addEventListener('pointerup', floorRzUp);
   document.addEventListener('pointerdown', corrPointerDown);
   document.addEventListener('pointermove', corrPointerMove);
   document.addEventListener('pointerup', corrPointerUp);
-  document.addEventListener('pointermove', ffPointerMove);
-  document.addEventListener('pointerup', ffPointerUp);
-  document.addEventListener('pointercancel', ffPointerUp);
   initBackButtonGuard();
   applyTheme();
   // "Auto" follows the OS live, e.g. when Windows switches to dark at night.

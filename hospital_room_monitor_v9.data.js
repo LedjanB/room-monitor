@@ -24,11 +24,8 @@ export const state = {
   currentRoom: null,
   editingRoomId: null,
   editingFloorId: null,
-  layoutEditing: null, // floor id whose custom layout is being edited (admin, this tab only)
-  layoutSelected: null, // room id selected in the layout editor
-  layoutRenaming: false,
-  layoutCorridor: false,
-  corridorResizing: null, // floor id while resizing the straight corridor // "Resize corridor" mode inside the layout editor
+  gridAdding: null, // floor plan: { floorId, key, name } while typing a new room's name in a square (this tab only)
+  corridorResizing: null, // floor id while resizing the straight corridor
   uidCounter: 1000,
   searchFilters: {
     floorId: 'all',
