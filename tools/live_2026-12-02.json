@@ -1,0 +1,430 @@
+{
+ "note": "A real day from the old Testing Manager (2 Dec 2026), anonymized. expected = the list the old app generated that day.",
+ "microservices": [
+  "Front",
+  "Service 01",
+  "Service 02",
+  "Service 03",
+  "Service 04",
+  "Service 05",
+  "Service 06",
+  "Service 07",
+  "Service 08",
+  "Service 09",
+  "Service 10",
+  "Service 11",
+  "Service 12",
+  "Service 13",
+  "Service 14",
+  "Service 15",
+  "Service 16",
+  "Service 17",
+  "Service 18",
+  "Service 19",
+  "Service 20",
+  "Service 21",
+  "Service 22",
+  "Service 23",
+  "Service 24",
+  "Service 25",
+  "Service 26",
+  "Service 27",
+  "Service 28",
+  "Service 29",
+  "Service 30",
+  "Service 31",
+  "Service 32",
+  "Service 33",
+  "Service 34",
+  "Service 35",
+  "Service 36",
+  "Service 37",
+  "Service 38",
+  "Service 39",
+  "Service 40",
+  "Service 41",
+  "Service 42"
+ ],
+ "environments": [
+  [
+   "QA",
+   false
+  ],
+  [
+   "Nightly",
+   false
+  ],
+  [
+   "Weekly",
+   false
+  ],
+  [
+   "UAT",
+   false
+  ],
+  [
+   "Smoke",
+   false
+  ],
+  [
+   "Beta",
+   false
+  ],
+  [
+   "QC",
+   false
+  ],
+  [
+   "QA-second",
+   true
+  ],
+  [
+   "Nightly-second",
+   true
+  ],
+  [
+   "Weekly-second",
+   true
+  ],
+  [
+   "Performance",
+   false
+  ],
+  [
+   "Security",
+   false
+  ],
+  [
+   "Regression",
+   false
+  ],
+  [
+   "Canary",
+   false
+  ],
+  [
+   "Integration",
+   false
+  ]
+ ],
+ "workItems": [
+  [
+   "Person 01",
+   "Team C",
+   "Work item 01",
+   2,
+   null,
+   [
+    "Service 02",
+    "Service 12",
+    "Service 21"
+   ]
+  ],
+  [
+   "Person 02",
+   "Team A",
+   "Work item 02",
+   2,
+   null,
+   [
+    "Front",
+    "Service 01",
+    "Service 02",
+    "Service 08",
+    "Service 11",
+    "Service 31"
+   ]
+  ],
+  [
+   "Person 03",
+   "Team H",
+   "Work item 03",
+   2,
+   "Canary",
+   [
+    "Front",
+    "Service 02",
+    "Service 37",
+    "Service 41"
+   ]
+  ],
+  [
+   "Person 04",
+   "Team A",
+   "Work item 04",
+   2,
+   null,
+   [
+    "Front",
+    "Service 02",
+    "Service 07",
+    "Service 08"
+   ]
+  ],
+  [
+   "Person 05",
+   "Team C",
+   "Work item 05",
+   2,
+   null,
+   [
+    "Service 12"
+   ]
+  ],
+  [
+   "Person 06",
+   "Team E",
+   "Work item 06",
+   2,
+   null,
+   [
+    "Front",
+    "Service 01",
+    "Service 02",
+    "Service 08",
+    "Service 15",
+    "Service 17",
+    "Service 18",
+    "Service 20",
+    "Service 21",
+    "Service 22"
+   ]
+  ],
+  [
+   "Person 07",
+   "Team A",
+   "Work item 07",
+   2,
+   null,
+   [
+    "Front",
+    "Service 02",
+    "Service 07",
+    "Service 08"
+   ]
+  ],
+  [
+   "Person 08",
+   "Team H",
+   "Work item 08",
+   2,
+   null,
+   [
+    "Front",
+    "Service 02",
+    "Service 11"
+   ]
+  ],
+  [
+   "Person 09",
+   "Team D",
+   "Work item 09",
+   2,
+   null,
+   [
+    "Front",
+    "Service 02",
+    "Service 08",
+    "Service 21",
+    "Service 40"
+   ]
+  ],
+  [
+   "Person 10",
+   "Team G",
+   "Work item 10",
+   2,
+   null,
+   [
+    "Service 02",
+    "Service 18"
+   ]
+  ],
+  [
+   "Person 11",
+   "Team B",
+   "Work item 11",
+   2,
+   "QA",
+   [
+    "Service 02",
+    "Service 12"
+   ]
+  ],
+  [
+   "Person 12",
+   "Team G",
+   "Work item 12",
+   2,
+   null,
+   [
+    "Front"
+   ]
+  ],
+  [
+   "Person 13",
+   "Team G",
+   "Work item 13",
+   2,
+   null,
+   [
+    "Front",
+    "Service 02",
+    "Service 06",
+    "Service 08",
+    "Service 11",
+    "Service 18",
+    "Service 23"
+   ]
+  ],
+  [
+   "Person 14",
+   "Team F",
+   "Work item 14",
+   2,
+   null,
+   [
+    "Service 01",
+    "Service 14"
+   ]
+  ]
+ ],
+ "expected": [
+  [
+   "Canary",
+   [
+    [
+     "Person 03",
+     false,
+     [
+      "Pre-selected by Admin"
+     ]
+    ],
+    [
+     "Person 08",
+     true,
+     [
+      "Front",
+      "Service 02"
+     ]
+    ]
+   ]
+  ],
+  [
+   "QA",
+   [
+    [
+     "Person 11",
+     false,
+     [
+      "Pre-selected by Admin"
+     ]
+    ]
+   ]
+  ],
+  [
+   "Nightly",
+   [
+    [
+     "Person 02",
+     false,
+     []
+    ],
+    [
+     "Person 04",
+     true,
+     [
+      "Service 08",
+      "Front",
+      "Service 02"
+     ]
+    ],
+    [
+     "Person 07",
+     true,
+     [
+      "Service 08",
+      "Service 07",
+      "Front",
+      "Service 02"
+     ]
+    ]
+   ]
+  ],
+  [
+   "Weekly",
+   [
+    [
+     "Person 10",
+     false,
+     []
+    ],
+    [
+     "Person 13",
+     true,
+     [
+      "Service 02",
+      "Service 18"
+     ]
+    ]
+   ]
+  ],
+  [
+   "UAT",
+   [
+    [
+     "Person 01",
+     false,
+     []
+    ],
+    [
+     "Person 05",
+     true,
+     [
+      "Service 12"
+     ]
+    ]
+   ]
+  ],
+  [
+   "Smoke",
+   [
+    [
+     "Person 09",
+     false,
+     []
+    ]
+   ]
+  ],
+  [
+   "Beta",
+   [
+    [
+     "Person 06",
+     false,
+     []
+    ]
+   ]
+  ],
+  [
+   "QC",
+   [
+    [
+     "Person 14",
+     false,
+     []
+    ]
+   ]
+  ],
+  [
+   "QA-second",
+   [
+    [
+     "Person 12",
+     false,
+     []
+    ]
+   ]
+  ]
+ ]
+}
