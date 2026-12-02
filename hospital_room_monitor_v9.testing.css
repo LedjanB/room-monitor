@@ -386,3 +386,7 @@ body #confirmModal .btn-primary.danger{background:#dc2626;}
   .tm-dlg{padding:20px 16px;}
   .tm-table{font-size:14px;}
 }
+/* Random toggle + env order arrows */
+.tm-random{font-size:14px;font-weight:500;white-space:nowrap;}
+.tm-tile-btns{display:inline-flex;align-items:center;gap:2px;flex-shrink:0;}
+.tm-tile-btns .tm-btn[disabled]{opacity:.3;cursor:default;}

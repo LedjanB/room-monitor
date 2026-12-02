@@ -57,6 +57,7 @@ const tm = {
   teamConfigs: [],
   items: [],
   assignments: [],
+  settings: { randomAssign: false },
   loaded: { ms: false, envs: false, items: false, assignments: false, teams: false },
   busy: false, // a Generate / Delete / Force Assign is running
   dialog: null, // what the open dialog is editing
@@ -196,6 +197,11 @@ function ensureSync() {
       tm.loaded.assignments = true;
       changed();
     });
+    watch('testing/settings', snap => {
+      const v = (snap.exists() && snap.val()) || {};
+      tm.settings = { randomAssign: v.randomAssign === true };
+      changed();
+    });
     watch('testing/teamConfigs', snap => {
       tm.teamConfigs = vals(snap).map(c => ({ ...c, allowed_users: c.allowed_users ? Object.values(c.allowed_users) : [] }))
         .sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
@@ -292,6 +298,8 @@ function searchBox(tab, placeholder) {
 const ICON = (d, size = 16) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const I = {
   plus: ICON('<path d="M5 12h14"/><path d="M12 5v14"/>'),
+  up: ICON('<path d="m18 15-6-6-6 6"/>'),
+  down: ICON('<path d="m6 9 6 6 6-6"/>'),
   pencil: ICON('<path d="M21.17 6.81a1 1 0 0 0-3.98-3.98L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/>'),
   trash: ICON('<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>'),
   refresh: ICON('<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>'),
@@ -556,6 +564,19 @@ function openPasteList(forId) {
 
 // ── Environments ───────────────────────────────────────────────────
 
+/** Swap an environment with its neighbour; renumbers the whole list so
+ *  the order is always 1..n. */
+async function moveEnv(id, dir) {
+  const list = [...tm.envs];
+  const i = list.findIndex(e => e.id === id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j], list[i]];
+  const updates = {};
+  list.forEach((e, k) => { if ((e.order ?? 0) !== k + 1) updates[`environments/${e.id}/order`] = k + 1; });
+  await write(updates, null, false);
+}
+
 function cardEnvironments() {
   return card({
     title: 'Environment Management',
@@ -570,8 +591,16 @@ function listEnvironments() {
   if (!tm.envs.length) return '<p class="tm-empty">No environments yet. Click "Add Environment". You can paste a whole list at once.</p>';
   const rows = tm.envs.filter(e => matches(tm.search.environments, e.name));
   if (!rows.length) return '<p class="tm-empty">No environments found.</p>';
-  return `<div class="tm-grid">${rows.map(e => `
-    <div class="tm-tile"><div class="tm-tile-main"><h3 class="tm-tile-name lg">${esc(e.name)}</h3>${e.is_second ? '<span class="tm-chip pill amber">Second Env</span>' : ''}</div>${iconBtns('tm-edit-env', 'tm-delete-env', e.id, e.name)}</div>`).join('')}</div>`;
+  const canMove = !tm.search.environments;
+  return `<p class="tm-help">The order here is the order of the generated list (each -second env is listed after its main env). Use the arrows to change it.</p>
+  <div class="tm-grid">${rows.map(e => {
+    const i = tm.envs.indexOf(e);
+    const moves = canMove ? `<span class="tm-row-btns">
+      <button type="button" class="tm-btn ghost sm" data-action="tm-env-move" data-id="${esc(e.id)}" data-dir="-1" title="Move ${esc(e.name)} up" aria-label="Move ${esc(e.name)} up" ${i === 0 ? 'disabled' : ''}>${I.up}</button>
+      <button type="button" class="tm-btn ghost sm" data-action="tm-env-move" data-id="${esc(e.id)}" data-dir="1" title="Move ${esc(e.name)} down" aria-label="Move ${esc(e.name)} down" ${i === tm.envs.length - 1 ? 'disabled' : ''}>${I.down}</button></span>` : '';
+    return `
+    <div class="tm-tile"><div class="tm-tile-main"><h3 class="tm-tile-name lg">${esc(e.name)}</h3>${e.is_second ? '<span class="tm-chip pill amber">Second Env</span>' : ''}</div><span class="tm-tile-btns">${moves}${iconBtns('tm-edit-env', 'tm-delete-env', e.id, e.name)}</span></div>`;
+  }).join('')}</div>`;
 }
 
 function envDialog(id) {
@@ -801,8 +830,8 @@ function itemDialog(id) {
       </div>
       ${admin ? `<div class="tm-field">
         <label class="tm-label" for="tmItemUser">Assign to User (optional)</label>
-        <select class="tm-input tm-select" id="tmItemUser" ${it ? 'disabled' : ''}>
-          ${it ? `<option>${esc(it.user_name)}${it.team_name ? ` (${esc(it.team_name)})` : ''}</option>` : `
+        <select class="tm-input tm-select" id="tmItemUser">
+          ${it ? userOptions(it) : `
           <option value="self">Admin (Self)</option>
           ${others.map(u => `<option value="${esc(u.id)}">${esc(nameOf(u))}${u.team ? ` (${esc(u.team)})` : ''}</option>`).join('')}`}
         </select>
@@ -855,6 +884,15 @@ function itemDialog(id) {
   document.getElementById('tmItemName')?.focus();
 }
 
+/** Users for the edit dialog; the person who added the item is selected. */
+function userOptions(it) {
+  const list = getAuthUsers().slice().sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+  const opt = (value, label, team, sel) => `<option value="${esc(value)}" ${sel ? 'selected' : ''}>${esc(label)}${team ? ` (${esc(team)})` : ''}</option>`;
+  const known = list.some(u => u.id === it.user_id);
+  return (known ? '' : opt(it.user_id, it.user_name, it.team_name, true))
+    + list.map(u => opt(u.id, nameOf(u), u.team || '', u.id === it.user_id)).join('');
+}
+
 async function saveItem() {
   const admin = isAdminSession();
   const me = getAuthSession();
@@ -886,6 +924,16 @@ async function saveItem() {
       [`${base}/comments`]: comments,
     };
     if (admin) patch[`${base}/environment`] = environment;
+    const pick = admin ? document.getElementById('tmItemUser')?.value : null;
+    if (pick && pick !== it.user_id) {
+      // Moved to another person: the item lives under their id now.
+      const u = getAuthUsers().find(x => x.id === pick);
+      if (!u) { dialogError('Assigned user not found'); return; }
+      const moved = { ...it, work_item_name, microservices, can_temp_branch, can_temp_with_qa, priority, comments,
+        environment, user_id: u.id, user_name: nameOf(u), team_name: u.team || '', date: tm.date };
+      await write({ [base]: null, [`workItems/${tm.date}/${u.id}/${id}`]: moved }, 'Work item updated successfully!');
+      return;
+    }
     await write(patch, 'Work item updated successfully!');
     return;
   }
@@ -956,9 +1004,33 @@ function cardAssignments() {
       <button type="button" class="tm-btn outline" data-action="tm-refresh" ${tm.busy ? 'disabled' : ''}>${I.refresh}Refresh &amp; Auto-Update</button>
       ${has ? `<button type="button" class="tm-btn outline text-blue" data-action="tm-share">${I.share}Copy &amp; Share</button>
       <button type="button" class="tm-btn outline text-red" data-action="tm-delete-assignments" ${tm.busy ? 'disabled' : ''}>${I.trash}Delete Assignments</button>` : ''}
+      <label class="tm-switch tm-random" title="When on, environments are shared out randomly and teams are ignored. Safety rules still apply.">
+        <input type="checkbox" data-action="tm-random-toggle" ${tm.settings.randomAssign ? 'checked' : ''} ${tm.busy ? 'disabled' : ''} />
+        <span class="tm-switch-ui" aria-hidden="true"></span>
+        <span>Random (ignore teams)</span>
+      </label>
       <button type="button" class="tm-btn grad-purple" data-action="tm-generate" ${tm.busy ? 'disabled' : ''}>${I.sparkles}${tm.busy ? 'Generating...' : 'Generate List'}</button>`,
     list: listAssignments,
   });
+}
+
+/** Environment names in list order: each regular env (in the order set on
+ *  the Environments tab) followed by its -second env, then any -second env
+ *  without a parent. */
+function envListOrder() {
+  const regular = tm.envs.filter(e => !e.is_second);
+  const second = tm.envs.filter(e => e.is_second);
+  const baseOf = n => n.replace(/[-\s]second$/i, '').toLowerCase();
+  const out = [];
+  const used = new Set();
+  for (const r of regular) {
+    out.push(r.name);
+    for (const sec of second) {
+      if (!used.has(sec.id) && baseOf(sec.name) === r.name.toLowerCase()) { out.push(sec.name); used.add(sec.id); }
+    }
+  }
+  second.filter(sec => !used.has(sec.id)).forEach(sec => out.push(sec.name));
+  return out;
 }
 
 function grouped() {
@@ -971,7 +1043,10 @@ function grouped() {
     }
     groups[at.get(a.assigned_environment)][1].push(a);
   }
-  return groups;
+  // Same order as the Environments tab; Waiting last; unknown names before it.
+  const order = envListOrder();
+  const rank = env => (env === WAITING_ENV ? 1e6 : order.includes(env) ? order.indexOf(env) : 1e5);
+  return groups.map((g, i) => [g, i]).sort((x, y) => rank(x[0][0]) - rank(y[0][0]) || x[1] - y[1]).map(x => x[0]);
 }
 
 function listAssignments() {
@@ -1023,7 +1098,7 @@ async function generate({ quiet = false } = {}) {
   changed();
   try {
     const { items, envs, ms } = algorithmInput();
-    const result = generateAssignments(items, envs, ms);
+    const result = generateAssignments(items, envs, ms, { random: tm.settings.randomAssign });
     if (result.length) {
       const date = tm.date;
       const me = getAuthSession();
@@ -1075,24 +1150,56 @@ function deleteAssignments() {
   });
 }
 
+function shareDateLabel() {
+  // e.g. "Dec. 2", like the list posted on Teams.
+  const d = new Date(serverNow());
+  const mon = d.toLocaleDateString('en-US', { timeZone: TZ, month: 'short' });
+  const day = d.toLocaleDateString('en-US', { timeZone: TZ, day: 'numeric' });
+  return `${mon}${mon.length <= 3 && mon !== 'May' ? '.' : ''} ${day}`;
+}
+
+/** One line per person: "Name ms, ms". -second envs are Front only, so just the name. */
+function shareGroups() {
+  const second = new Set(tm.envs.filter(e => e.is_second).map(e => e.name));
+  return grouped().map(([env, rows]) => ({
+    env: env === WAITING_ENV ? 'Waiting' : env,
+    lines: rows.map(a => {
+      const ms = second.has(env) ? [] : a.microservices;
+      return { name: a.user_name, rest: ms.length ? ' ' + ms.join(', ') : '' };
+    }),
+  }));
+}
+
 function shareText() {
-  let text = `Testing Environment Assignments - ${todayLabel()}\n\n`;
-  for (const [env, rows] of grouped()) {
-    text += `${env} (${rows.length})\n`;
-    for (const a of rows) {
-      text += `- ${a.user_name} | ${a.work_item_name} | ${a.microservices.join(', ')}`;
-      if (a.is_temp_branch) text += ' [Temp Branch]';
-      text += '\n';
-    }
+  let text = `${shareDateLabel()}\n\n`;
+  for (const g of shareGroups()) {
+    text += `${g.env}\n`;
+    g.lines.forEach(l => { text += `• ${l.name}${l.rest}\n`; });
     text += '\n';
   }
-  return text;
+  return text.trimEnd() + '\n';
+}
+
+function shareHTML() {
+  let html = `<p><b>${esc(shareDateLabel())}</b></p>`;
+  for (const g of shareGroups()) {
+    html += `<p>${esc(g.env)}</p><ul>${g.lines.map(l => `<li>${esc(l.name)}${esc(l.rest)}</li>`).join('')}</ul>`;
+  }
+  return html;
 }
 
 async function share() {
   const text = shareText();
   try {
-    await navigator.clipboard.writeText(text);
+    if (window.ClipboardItem && navigator.clipboard?.write) {
+      // Rich copy, so Teams keeps the bold date and the bullet lists.
+      await navigator.clipboard.write([new ClipboardItem({
+        'text/html': new Blob([shareHTML()], { type: 'text/html' }),
+        'text/plain': new Blob([text], { type: 'text/plain' }),
+      })]);
+    } else {
+      await navigator.clipboard.writeText(text);
+    }
     toast('Assignments copied to clipboard!');
   } catch (e) {
     // Fallback for browsers that block the clipboard API.
@@ -1289,6 +1396,7 @@ function onClick(event) {
         case 'tm-add-env': envDialog(null); break;
         case 'tm-edit-env': envDialog(id); break;
         case 'tm-delete-env': deleteEnv(id); break;
+        case 'tm-env-move': moveEnv(id, Number(el.dataset.dir)); break;
         case 'tm-add-team': teamDialog(null); break;
         case 'tm-edit-team': teamDialog(id); break;
         case 'tm-delete-team': deleteTeam(id); break;
@@ -1342,6 +1450,13 @@ function onChange(event) {
     const n = document.querySelectorAll('[data-tm-ms]:checked').length;
     const c = document.getElementById('tmMsCount');
     if (c) c.textContent = `${n} selected`;
+    return;
+  }
+  if (t.dataset?.action === 'tm-random-toggle') {
+    if (!isAdminSession()) return;
+    const on = !!t.checked;
+    t.blur();
+    write({ 'settings/randomAssign': on }, on ? 'Random assignment on: teams are ignored' : 'Random assignment off', false);
     return;
   }
   if (t.id === 'tmForceEnv') {

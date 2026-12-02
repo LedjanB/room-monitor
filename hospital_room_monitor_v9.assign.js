@@ -50,8 +50,20 @@ function cmpStr(a, b) {
  * @param {object[]} microservices [{ id, name }], in list order
  * @returns {object[]} assignments, in the order the original produced them
  */
-export function generateAssignments(workItems, environments, microservices) {
+export function generateAssignments(workItems, environments, microservices, opts = {}) {
   if (!workItems.length) return [];
+  // Random mode (admin setting, off by default): teams are ignored when
+  // choosing an environment and the order is shuffled. The safety rules
+  // stay: no shared microservice without a temp branch, Front-only to
+  // -second envs, FE/BE split.
+  const random = !!opts.random;
+  const rng = opts.rng || Math.random;
+  const shuffled = list => {
+    const a = [...list];
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  };
+  const order = list => (random ? shuffled(list) : list);
 
   const regularEnvs = environments.filter(e => !e.is_second);
   const secondEnvs = environments.filter(e => e.is_second);
@@ -116,7 +128,9 @@ export function generateAssignments(workItems, environments, microservices) {
     }
   }
 
-  const workItemsSorted = preSelected.concat(teamFairItems);
+  const workItemsSorted = random
+    ? preSelected.concat(shuffled(otherItems).sort((a, b) => prio(a) - prio(b)))
+    : preSelected.concat(teamFairItems);
 
   function checkConflicts(item, existingAssignments, selectedMsIds) {
     let hasConflict = false;
@@ -204,7 +218,7 @@ export function generateAssignments(workItems, environments, microservices) {
     // STRATEGY 1: only Front -> try -second environments first.
     if (onlyFront && secondEnvs.length) {
       // a -second env where the same team already is
-      for (const env of secondEnvs) {
+      for (const env of random ? [] : secondEnvs) {
         const existing = envAssignments.get(env.id);
         if (!existing.length) continue;
         if (!existing.some(e => e.team_name === item.team_name)) continue;
@@ -214,14 +228,14 @@ export function generateAssignments(workItems, environments, microservices) {
       }
       // an empty -second env
       if (!assigned) {
-        for (const env of secondEnvs) {
+        for (const env of order(secondEnvs)) {
           const existing = envAssignments.get(env.id);
           if (!existing.length) { assign(env, existing); break; }
         }
       }
       // any -second env without a cross-team conflict
       if (!assigned) {
-        for (const env of secondEnvs) {
+        for (const env of order(secondEnvs)) {
           const existing = envAssignments.get(env.id);
           if (!existing.length) continue;
           const cr = checkConflicts(item, existing, selectedMsIds);
@@ -243,7 +257,7 @@ export function generateAssignments(workItems, environments, microservices) {
 
     // STRATEGY 2: regular environments.
     // 1. where ONLY the same team is
-    for (const env of regularEnvs) {
+    for (const env of random ? [] : regularEnvs) {
       const existing = envAssignments.get(env.id);
       if (!existing.length) continue;
       if (!existing.every(e => e.team_name === item.team_name)) continue;
@@ -253,14 +267,14 @@ export function generateAssignments(workItems, environments, microservices) {
     }
     // 2. an empty environment
     if (!assigned) {
-      for (const env of regularEnvs) {
+      for (const env of order(regularEnvs)) {
         const existing = envAssignments.get(env.id);
         if (!existing.length) { assign(env, existing); break; }
       }
     }
     // 3. other teams, but NO shared microservice at all
     if (!assigned) {
-      for (const env of regularEnvs) {
+      for (const env of order(regularEnvs)) {
         const existing = envAssignments.get(env.id);
         if (!existing.length) continue;
         const cr = checkConflicts(item, existing, selectedMsIds);
@@ -270,7 +284,7 @@ export function generateAssignments(workItems, environments, microservices) {
 
     // STRATEGY 3: split, Front to a -second env and the rest to its parent.
     if (!assigned && hasMixed && secondEnvs.length) {
-      for (const secEnv of secondEnvs) {
+      for (const secEnv of order(secondEnvs)) {
         const parentEnvId = secondToParent.get(secEnv.id);
         if (!parentEnvId) continue;
         const secExisting = envAssignments.get(secEnv.id);
