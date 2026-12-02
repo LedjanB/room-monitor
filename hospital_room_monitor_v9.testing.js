@@ -57,7 +57,7 @@ const tm = {
   teamConfigs: [],
   items: [],
   assignments: [],
-  settings: { randomAssign: false },
+  settings: { randomAssign: false, teamsWebhook: '' },
   loaded: { ms: false, envs: false, items: false, assignments: false, teams: false },
   busy: false, // a Generate / Delete / Force Assign is running
   dialog: null, // what the open dialog is editing
@@ -199,7 +199,7 @@ function ensureSync() {
     });
     watch('testing/settings', snap => {
       const v = (snap.exists() && snap.val()) || {};
-      tm.settings = { randomAssign: v.randomAssign === true };
+      tm.settings = { randomAssign: v.randomAssign === true, teamsWebhook: typeof v.teamsWebhook === 'string' ? v.teamsWebhook : '' };
       changed();
     });
     watch('testing/teamConfigs', snap => {
@@ -303,6 +303,8 @@ const I = {
   pencil: ICON('<path d="M21.17 6.81a1 1 0 0 0-3.98-3.98L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/>'),
   trash: ICON('<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>'),
   refresh: ICON('<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>'),
+  send: ICON('<path d="M14.54 21.69a.5.5 0 0 0 .93-.03l6.5-19a.5.5 0 0 0-.64-.64l-19 6.5a.5.5 0 0 0-.03.93l7.93 3.18a2 2 0 0 1 1.11 1.11z"/><path d="m21.85 2.15-10.94 10.93"/>'),
+  cog: ICON('<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>'),
   share: ICON('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/>'),
   sparkles: ICON('<path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.13-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.13a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.13 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.13a.5.5 0 0 1-.96 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/>'),
   sparklesBig: ICON('<path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.13-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.13a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.13 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.13a.5.5 0 0 1-.96 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/>', 64),
@@ -406,6 +408,11 @@ function userDialog(userId) {
           : '<input class="tm-input" id="tmUserPass" type="password" autocomplete="new-password" placeholder="Minimum 6 characters" />'}
       </div>
       <div class="tm-field">
+        <label class="tm-label" for="tmUserEmail">Teams email (optional)</label>
+        <input class="tm-input" id="tmUserEmail" type="email" maxlength="120" autocomplete="off" placeholder="name@company.com" value="${esc(u?.teamsEmail || '')}" />
+        <p class="tm-help">Used to @mention them when the list is posted to Teams.</p>
+      </div>
+      <div class="tm-field">
         <label class="tm-label" for="tmUserTeam">Team Name</label>
         <input class="tm-input" id="tmUserTeam" maxlength="60" list="tmTeamList" value="${esc(u?.team || '')}" />
         <datalist id="tmTeamList">${teamsList().map(t => `<option value="${esc(t)}"></option>`).join('')}</datalist>
@@ -420,10 +427,11 @@ async function saveUser() {
   const role = document.getElementById('tmUserRole')?.value || 'user';
   const displayName = document.getElementById('tmUserDisplay')?.value || '';
   const team = document.getElementById('tmUserTeam')?.value || '';
+  const teamsEmail = document.getElementById('tmUserEmail')?.value || '';
   if (!id) {
     const username = document.getElementById('tmUserName')?.value || '';
     const password = document.getElementById('tmUserPass')?.value || '';
-    const res = await busyDialog(() => createUser(username, password, role, { displayName, team }));
+    const res = await busyDialog(() => createUser(username, password, role, { displayName, team, teamsEmail }));
     if (!res.ok) { dialogError(res.error); return; }
     closeDialog();
     toast('Useri created successfully!');
@@ -431,7 +439,7 @@ async function saveUser() {
     const u = getAuthUsers().find(x => x.id === id);
     if (!u) { dialogError('That user no longer exists.'); return; }
     const res = await busyDialog(async () => {
-      const r1 = await updateUserProfile(id, { displayName, team });
+      const r1 = await updateUserProfile(id, { displayName, team, teamsEmail });
       if (!r1.ok) return r1;
       if (u.role !== role) return setUserRole(id, role);
       return { ok: true };
@@ -634,7 +642,11 @@ async function saveEnv() {
     if (!name) { dialogError('Name is required.'); return; }
     if (exists(name, id)) { dialogError(`"${name}" already exists.`); return; }
     if (!tm.envs.some(x => x.id === id)) { dialogError('That environment no longer exists.'); return; }
-    await write({ [`environments/${id}/name`]: name, [`environments/${id}/is_second`]: second }, 'Mjedisi updated successfully!');
+    const old = tm.envs.find(x => x.id === id).name;
+    const updates = { [`environments/${id}/name`]: name, [`environments/${id}/is_second`]: second };
+    // Keep today's admin picks pointing at the renamed env.
+    if (old !== name) tm.items.filter(i => i.environment === old).forEach(i => { updates[`workItems/${tm.date}/${i.user_id}/${i.id}/environment`] = name; });
+    await write(updates, 'Mjedisi updated successfully!');
     return;
   }
   const names = typedNames('tmEnvName');
@@ -1001,8 +1013,10 @@ function cardAssignments() {
     title: 'Testing Session Assignments',
     sub: esc(todayLabel()),
     actions: `
+      <button type="button" class="tm-btn outline icon" data-action="tm-teams-settings" title="Teams settings" aria-label="Teams settings">${I.cog}</button>
       <button type="button" class="tm-btn outline" data-action="tm-refresh" ${tm.busy ? 'disabled' : ''}>${I.refresh}Refresh &amp; Auto-Update</button>
       ${has ? `<button type="button" class="tm-btn outline text-blue" data-action="tm-share">${I.share}Copy &amp; Share</button>
+      <button type="button" class="tm-btn outline text-blue" data-action="tm-post-teams">${I.send}Post to Teams</button>
       <button type="button" class="tm-btn outline text-red" data-action="tm-delete-assignments" ${tm.busy ? 'disabled' : ''}>${I.trash}Delete Assignments</button>` : ''}
       <label class="tm-switch tm-random" title="When on, environments are shared out randomly and teams are ignored. Safety rules still apply.">
         <input type="checkbox" data-action="tm-random-toggle" ${tm.settings.randomAssign ? 'checked' : ''} ${tm.busy ? 'disabled' : ''} />
@@ -1188,6 +1202,120 @@ function shareHTML() {
   return html;
 }
 
+// ── Post to Teams (Workflows webhook, with @mentions) ─────────────
+
+function teamsSettingsDialog() {
+  tm.dialog = { type: 'teams' };
+  openDialog({
+    size: 'md',
+    title: 'Teams settings',
+    body: `
+      <div class="tm-field">
+        <label class="tm-label" for="tmTeamsHook">Workflow webhook URL</label>
+        <input class="tm-input" id="tmTeamsHook" type="url" autocomplete="off" placeholder="https://..." value="${esc(tm.settings.teamsWebhook)}" />
+      </div>
+      <p class="tm-help">In Teams, open the channel → ⋯ → Workflows → “Post to a channel when a webhook request is received”, finish it, then paste the URL it gives you here. Only admins can see it.</p>
+      <p class="tm-help">People are @mentioned when their Teams email is set on the Users tab.</p>`,
+    submit: 'Save',
+  });
+  document.getElementById('tmTeamsHook')?.focus();
+}
+
+async function saveTeamsSettings() {
+  const v = String(document.getElementById('tmTeamsHook')?.value || '').trim();
+  if (v && !/^https:\/\/\S+$/.test(v)) { dialogError('The URL must start with https://'); return; }
+  await write({ 'settings/teamsWebhook': v || null }, v ? 'Teams webhook saved' : 'Teams webhook removed');
+}
+
+/** The list as Teams lines, with who to mention. */
+function teamsMessage() {
+  const byId = new Map(getAuthUsers().map(u => [u.id, u]));
+  const second = new Set(tm.envs.filter(e => e.is_second).map(e => e.name));
+  const mentions = new Map(); // email -> name
+  const blocks = [{ type: 'TextBlock', text: shareDateLabel(), weight: 'Bolder', size: 'Medium', wrap: true }];
+  for (const [env, rows] of grouped()) {
+    blocks.push({ type: 'TextBlock', text: env === WAITING_ENV ? 'Waiting' : env, weight: 'Bolder', wrap: true, spacing: 'Medium' });
+    const lines = rows.map(a => {
+      const u = byId.get(a.user_id);
+      const name = a.user_name;
+      const ms = second.has(env) ? '' : (a.microservices.length ? ' ' + a.microservices.join(', ') : '');
+      if (u?.teamsEmail) { mentions.set(u.teamsEmail, name); return `- <at>${name}</at>${ms}`; }
+      return `- ${name}${ms}`;
+    });
+    blocks.push({ type: 'TextBlock', text: lines.join('\n'), wrap: true, spacing: 'Small' });
+  }
+  return { blocks, mentions };
+}
+
+function teamsPayload() {
+  const { blocks, mentions } = teamsMessage();
+  return {
+    type: 'message',
+    attachments: [{
+      contentType: 'application/vnd.microsoft.card.adaptive',
+      contentUrl: null,
+      content: {
+        $schema: 'http://adaptivecards.io/schemas/adaptive-card.json',
+        type: 'AdaptiveCard',
+        version: '1.4',
+        body: blocks,
+        msteams: {
+          width: 'Full',
+          entities: [...mentions].map(([email, name]) => ({ type: 'mention', text: `<at>${name}</at>`, mentioned: { id: email, name } })),
+        },
+      },
+    }],
+  };
+}
+
+function postTeamsDialog() {
+  if (!tm.settings.teamsWebhook) { teamsSettingsDialog(); toast('Add the Teams webhook first.', 'info'); return; }
+  const { blocks, mentions } = teamsMessage();
+  const html = blocks.map(b => b.weight === 'Bolder'
+    ? `<p class="tm-tp-h">${esc(b.text)}</p>`
+    : `<ul class="tm-tp-list">${b.text.split('\n').map(l => `<li>${esc(l.replace(/^- /, '')).replace(/&lt;at&gt;(.*?)&lt;\/at&gt;/g, '<span class="tm-tp-at">@$1</span>')}</li>`).join('')}</ul>`).join('');
+  const missing = [...new Set(tm.assignments.map(a => a.user_id))]
+    .filter(id => !getAuthUsers().find(u => u.id === id)?.teamsEmail)
+    .map(id => tm.assignments.find(a => a.user_id === id).user_name);
+  tm.dialog = { type: 'post-teams' };
+  openDialog({
+    size: 'lg',
+    title: 'Post to Teams',
+    body: `<div class="tm-teams-preview">${html}</div>
+      <p class="tm-help">${mentions.size} ${mentions.size === 1 ? 'person' : 'people'} will be @mentioned.${missing.length ? ` No Teams email (not mentioned): ${esc(missing.join(', '))}.` : ''}</p>`,
+    submit: 'Post',
+    footer: true,
+    submitClass: 'grad-blue',
+  });
+}
+
+async function postToTeams() {
+  const url = tm.settings.teamsWebhook;
+  const body = JSON.stringify(teamsPayload());
+  const btn = document.getElementById('tmSubmit');
+  if (btn) { btn.disabled = true; btn.textContent = 'Posting...'; }
+  let ok = false;
+  let unsure = false;
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+    ok = r.ok;
+    if (!ok) dialogError(`Teams answered ${r.status}. Check the webhook URL in Teams settings.`);
+  } catch (e) {
+    // The browser may block reading the answer (CORS). Send it anyway;
+    // the workflow still gets it, we just can't confirm.
+    try {
+      await fetch(url, { method: 'POST', mode: 'no-cors', body });
+      ok = true; unsure = true;
+    } catch (e2) {
+      dialogError('Could not reach Teams. Check your connection and the webhook URL.');
+    }
+  }
+  if (btn) { btn.disabled = false; btn.textContent = 'Post'; }
+  if (!ok) return;
+  closeDialog();
+  toast(unsure ? 'Sent to Teams. Check the channel.' : 'Posted to Teams!');
+}
+
 async function share() {
   const text = shareText();
   try {
@@ -1349,6 +1477,8 @@ function submitDialog() {
   if (t === 'team') return saveTeam();
   if (t === 'item') return saveItem();
   if (t === 'force') return saveForce();
+  if (t === 'teams') return saveTeamsSettings();
+  if (t === 'post-teams') return postToTeams();
   closeDialog();
 }
 
@@ -1403,6 +1533,8 @@ function onClick(event) {
         case 'tm-generate': generate(); break;
         case 'tm-refresh': refreshAssignments(); break;
         case 'tm-share': share(); break;
+        case 'tm-post-teams': postTeamsDialog(); break;
+        case 'tm-teams-settings': teamsSettingsDialog(); break;
         case 'tm-delete-assignments': deleteAssignments(); break;
         case 'tm-force': forceDialog(Number(el.dataset.index)); break;
         default: break;

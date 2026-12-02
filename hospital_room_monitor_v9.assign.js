@@ -57,6 +57,10 @@ export function generateAssignments(workItems, environments, microservices, opts
   // stay: no shared microservice without a temp branch, Front-only to
   // -second envs, FE/BE split.
   const random = !!opts.random;
+  // legacy: behave exactly like the old app, bugs included (used by the
+  // tests that compare against lists the old app produced).
+  const legacy = !!opts.legacy;
+  const notes = new Map(); // item -> warning shown on its row(s)
   const rng = opts.rng || Math.random;
   const shuffled = list => {
     const a = [...list];
@@ -146,7 +150,7 @@ export function generateAssignments(workItems, environments, microservices, opts
         if (existing.team_name !== item.team_name) {
           // Cross-team temp branching is only allowed via Force Assign.
           hasDifferentTeamConflict = true;
-          break;
+          if (legacy) break; // old app stopped here, so the list was incomplete
         } else if (canTemp(item) && canTemp(existing)) {
           canResolveWithSameTeamTemp = true;
         }
@@ -193,6 +197,7 @@ export function generateAssignments(workItems, environments, microservices, opts
     const targetEnv = item.environment;
     if (targetEnv && targetEnv !== 'none' && targetEnv.trim()) {
       const targetEnvObj = environments.find(e => e.name === targetEnv);
+      if (!targetEnvObj && !legacy) notes.set(item, `Picked env "${targetEnv}" no longer exists`);
       if (targetEnvObj) {
         const existing = envAssignments.get(targetEnvObj.id);
         const cr = checkConflicts(item, existing, selectedMsIds);
@@ -317,8 +322,10 @@ export function generateAssignments(workItems, environments, microservices, opts
             if (!(canTemp(item) && canTemp(existing))) canTempInParent = false;
           }
         }
-        // (The original never skips here on a backend conflict: its
-        // be_conflict_in_parent flag is never set. Kept as is.)
+        // The old app never skipped here (its be_conflict_in_parent flag was
+        // never set), so two people could share a backend service without a
+        // temp branch. Fixed unless legacy.
+        if (!legacy && beConflicts.length && !canTempInParent) continue;
 
         const parentEnvName = regularEnvs.filter(e => e.id === parentEnvId)[0].name;
         const feNeedsTemp = frontTempConflicts.length > 0;
@@ -369,13 +376,24 @@ export function generateAssignments(workItems, environments, microservices, opts
     }));
   }
 
+  if (notes.size) {
+    for (const [item, note] of notes) {
+      for (const a of assignments) {
+        if (a.user_id === item.user_id && baseName(a.work_item_name) === item.work_item_name) {
+          a.conflicts = [note, ...a.conflicts.filter(c => c !== 'Pre-selected by Admin')];
+        }
+      }
+    }
+  }
   return assignments;
 }
+
+const baseName = n => String(n).split(' (FE)').join('').split(' (BE)').join('');
 
 /** Which work items get which assigned_environment after a Generate. Same
  *  as the original: matched on user + exact work item name, so the
  *  "(FE)" / "(BE)" halves of a split don't match their item. */
-export function workItemEnvUpdates(assignments, workItems) {
+export function workItemEnvUpdates(assignments, workItems, opts = {}) {
   const out = new Map(); // item id -> env
   for (const a of assignments) {
     for (const item of workItems) {
@@ -383,6 +401,13 @@ export function workItemEnvUpdates(assignments, workItems) {
         out.set(item.id, a.assigned_environment);
       }
     }
+  }
+  if (opts.legacy) return out;
+  // Fix: a split item gets both halves, e.g. "QA-second (FE) + QA (BE)".
+  for (const item of workItems) {
+    const fe = assignments.find(a => a.user_id === item.user_id && a.work_item_name === `${item.work_item_name} (FE)`);
+    const be = assignments.find(a => a.user_id === item.user_id && a.work_item_name === `${item.work_item_name} (BE)`);
+    if (fe && be && !out.has(item.id)) out.set(item.id, `${fe.assigned_environment} (FE) + ${be.assigned_environment} (BE)`);
   }
   return out;
 }

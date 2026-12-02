@@ -145,6 +145,25 @@ await t('admin sets a user\'s team and display name; user cannot', async () => {
   await assertFails(update(ref(as('user1'), 'users/user1'), { team: 'RPM' }));
   await assertFails(update(ref(as('admin1'), 'users/user2'), { team: 'x'.repeat(61) }));
 });
+await t('settings (random, Teams webhook): admin only', async () => {
+  await assertSucceeds(update(ref(as('admin1'), 'testing/settings'), { randomAssign: true, teamsWebhook: 'https://example.invalid/hook' }));
+  await assertFails(get(ref(as('user1'), 'testing/settings')));
+  await assertFails(update(ref(as('user1'), 'testing/settings'), { randomAssign: true }));
+  await assertFails(update(ref(as('admin1'), 'testing/settings'), { randomAssign: 'yes' }));
+  await assertFails(update(ref(as('admin1'), 'testing/settings'), { teamsWebhook: 'http://plain' }));
+  await assertFails(update(ref(as('admin1'), 'testing/settings'), { other: 1 }));
+});
+await t('Teams email on a user: admin sets a valid one only', async () => {
+  await assertSucceeds(update(ref(as('admin1'), 'users/user2'), { teamsEmail: 'user.two@example.com' }));
+  await assertFails(update(ref(as('admin1'), 'users/user2'), { teamsEmail: 'not an email' }));
+  await assertFails(update(ref(as('user1'), 'users/user1'), { teamsEmail: 'me@example.com' }));
+});
+await t('admin moves a work item to another user', async () => {
+  await assertSucceeds(update(ref(as('admin1'), 'testing'), {
+    [`workItems/${D}/user1/w1`]: null,
+    [`workItems/${D}/user2/w1`]: item('user2', 'w1', { team_name: 'RPM' }),
+  }));
+});
 await t('Room Monitor still works for a normal user', async () => {
   const db = as('user1');
   await assertSucceeds(get(ref(db, 'state')));

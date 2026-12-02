@@ -15,7 +15,7 @@ const items = d.workItems.map(([user, team, name, priority, env, picked], i) => 
 }));
 for (const [, , , , , picked] of d.workItems) for (const p of picked) if (!(p in id)) throw new Error('unknown ms ' + p);
 
-const out = generateAssignments(items, envs, ms);
+const out = generateAssignments(items, envs, ms, { legacy: true });
 const groups = [];
 for (const a of out) {
   let g = groups.find(x => x[0] === a.assigned_environment);

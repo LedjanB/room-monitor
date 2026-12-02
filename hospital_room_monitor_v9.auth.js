@@ -162,7 +162,7 @@ export function isAdminSession() { return _session?.role === 'admin'; }
 export function getAuthUsers() {
   return _data.users.map(u => ({
     id: u.id, username: u.username, role: u.role, createdAt: u.createdAt,
-    displayName: u.displayName || '', team: u.team || '',
+    displayName: u.displayName || '', team: u.team || '', teamsEmail: u.teamsEmail || '',
   }));
 }
 
@@ -214,6 +214,7 @@ export async function createUser(username, password, role, extra = {}) {
   const team = cleanProfileText(extra.team);
   if (displayName.length > PROFILE_MAX) return { ok: false, error: `Display name must be ${PROFILE_MAX} characters or less.` };
   if (team.length > PROFILE_MAX) return { ok: false, error: `Team must be ${PROFILE_MAX} characters or less.` };
+  if (cleanEmail(extra.teamsEmail) === false) return { ok: false, error: 'Teams email doesn’t look like an email address.' };
   if (!name)            return { ok: false, error: 'Username is required.' };
   if (name.length < 2)  return { ok: false, error: 'Username must be at least 2 characters.' };
   if (name.length > 40) return { ok: false, error: 'Username must be 40 characters or less.' };
@@ -235,6 +236,9 @@ export async function createUser(username, password, role, extra = {}) {
   const user = { id: uid, username: name, role, createdAt: new Date().toISOString() };
   if (displayName) user.displayName = displayName;
   if (team) user.team = team;
+  const teamsEmail = cleanEmail(extra.teamsEmail);
+  if (teamsEmail === false) return { ok: false, error: 'Teams email doesn’t look like an email address.' };
+  if (teamsEmail) user.teamsEmail = teamsEmail;
 
   if (_firstRun) {
     // Bootstrap: sign the new admin in on this browser, then let them
@@ -318,7 +322,14 @@ export async function setUserRole(userId, newRole) {
 }
 
 /** Sets a user's display name and team (admin only). Empty clears it. */
-export async function updateUserProfile(userId, { displayName, team }) {
+/** '' when empty, false when not an email, else the trimmed lower-case email. */
+function cleanEmail(v) {
+  const t = String(v ?? '').trim().toLowerCase();
+  if (!t) return '';
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t) && t.length <= 120 ? t : false;
+}
+
+export async function updateUserProfile(userId, { displayName, team, teamsEmail }) {
   const user = _data.users.find(u => u.id === userId);
   if (!user) return { ok: false, error: 'User not found.' };
   const patch = {};
@@ -331,6 +342,11 @@ export async function updateUserProfile(userId, { displayName, team }) {
     const v = cleanProfileText(team);
     if (v.length > PROFILE_MAX) return { ok: false, error: `Team must be ${PROFILE_MAX} characters or less.` };
     patch.team = v || null;
+  }
+  if (teamsEmail !== undefined) {
+    const v = cleanEmail(teamsEmail);
+    if (v === false) return { ok: false, error: 'Teams email doesn’t look like an email address.' };
+    patch.teamsEmail = v || null;
   }
   if (!Object.keys(patch).length) return { ok: true };
   try {

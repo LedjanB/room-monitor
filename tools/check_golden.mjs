@@ -13,9 +13,9 @@ const set = a => JSON.stringify([...new Set(a)].sort());
 let bad = 0;
 gold.forEach(({ case: c, expected: p }, n) => {
   const items = JSON.parse(JSON.stringify(c.items));
-  const res = generateAssignments(items, c.envs, c.ms);
+  const res = generateAssignments(items, c.envs, c.ms, { legacy: true });
   const wi = Object.fromEntries(items.map(i => [i.id, i.assigned_environment ?? null]));
-  if (res.length) for (const [id, env] of workItemEnvUpdates(res, items)) wi[id] = env;
+  if (res.length) for (const [id, env] of workItemEnvUpdates(res, items, { legacy: true })) wi[id] = env;
   let ok = JSON.stringify(res.map(row)) === JSON.stringify(p.result.map(row)) && JSON.stringify(wi) === JSON.stringify(p.wi);
   if (p.forced) {
     const [user_id, work_item_name, target_environment] = p.forced.req;

@@ -24,6 +24,9 @@
         },
         "team": {
           ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 60"
+        },
+        "teamsEmail": {
+          ".validate": "newData.isString() && newData.val().length <= 120 && newData.val().matches(/^[^ @]+@[^ @]+[.][^ @]+$/)"
         }
       }
     },
@@ -85,6 +88,9 @@
         },
         "$other": {
           ".validate": false
+        },
+        "teamsWebhook": {
+          ".validate": "newData.isString() && newData.val().length <= 2000 && newData.val().beginsWith('https://')"
         }
       }
     }
