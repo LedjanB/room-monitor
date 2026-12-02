@@ -1,28 +1,56 @@
 {
-  "hosting": {
-    "public": ".",
-    "ignore": [
-      "firebase.json",
-      "database.rules.json",
-      "**/.*",
-      "**/.*/**",
-      "**/node_modules/**",
-      "package.json",
-      "package-lock.json",
-      "README.txt",
-      "deploy.sh",
-      "**/*.md",
-      "tools/**"
-    ],
-    "headers": [
-      {
-        "source": "**",
-        "headers": [
-          { "key": "Cache-Control", "value": "no-cache" }
-        ]
-      }
-    ]
-  },
+  "hosting": [
+    {
+      "public": ".",
+      "ignore": [
+        "firebase.json",
+        "database.rules.json",
+        "**/.*",
+        "**/.*/**",
+        "**/node_modules/**",
+        "package.json",
+        "package-lock.json",
+        "README.txt",
+        "deploy.sh",
+        "**/*.md",
+        "tools/**",
+        "redirect/**"
+      ],
+      "headers": [
+        {
+          "source": "**",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache"
+            }
+          ]
+        }
+      ],
+      "site": "hc-qa-tools"
+    },
+    {
+      "site": "room-monitor-6902b",
+      "public": "redirect",
+      "rewrites": [
+        {
+          "source": "**",
+          "destination": "/index.html"
+        }
+      ],
+      "headers": [
+        {
+          "source": "**",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache"
+            }
+          ]
+        }
+      ]
+    }
+  ],
   "database": {
     "rules": "database.rules.json"
   }
