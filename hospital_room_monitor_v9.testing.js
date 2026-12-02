@@ -1168,12 +1168,10 @@ function itemDialog(id) {
         <input class="tm-input" id="tmItemName" maxlength="300" placeholder="e.g. Feature-123, Bug-456" value="${esc(it?.work_item_name || '')}" />
       </div>
       ${admin ? `<div class="tm-field">
-        <label class="tm-label" for="tmItemUser">Assign to User (optional)</label>
-        <select class="tm-input tm-select" id="tmItemUser">
-          ${it ? userOptions(it) : `
-          <option value="self">Admin (Self)</option>
-          ${others.map(u => `<option value="${esc(u.id)}">${esc(nameOf(u))}${u.team ? ` (${esc(u.team)})` : ''}</option>`).join('')}`}
-        </select>
+        <label class="tm-label" for="tmUserSearch">Assign to User (optional)</label>
+        ${userPicker(it ? userChoices(it) : [{ value: 'self', label: 'Admin (Self)', team: '', q: 'admin self', sel: true },
+          ...others.slice().sort((a, b) => nameOf(a).localeCompare(nameOf(b)))
+            .map(u => ({ value: u.id, label: nameOf(u), team: u.team || '', q: `${nameOf(u)} ${u.team || ''} ${u.username || ''}` }))])}
       </div>` : ''}
       <div class="tm-field">
         <label class="tm-label" for="tmItemPriority">Priority (1=Highest, 4=Lowest) *</label>
@@ -1224,12 +1222,81 @@ function itemDialog(id) {
 }
 
 /** Users for the edit dialog; the person who added the item is selected. */
-function userOptions(it) {
+function userChoices(it) {
   const list = getAuthUsers().slice().sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
-  const opt = (value, label, team, sel) => `<option value="${esc(value)}" ${sel ? 'selected' : ''}>${esc(label)}${team ? ` (${esc(team)})` : ''}</option>`;
   const known = list.some(u => u.id === it.user_id);
-  return (known ? '' : opt(it.user_id, it.user_name, it.team_name, true))
-    + list.map(u => opt(u.id, nameOf(u), u.team || '', u.id === it.user_id)).join('');
+  return (known ? [] : [{ value: it.user_id, label: it.user_name, team: it.team_name || '', q: `${it.user_name} ${it.team_name || ''}`, sel: true }])
+    .concat(list.map(u => ({ value: u.id, label: nameOf(u), team: u.team || '', q: `${nameOf(u)} ${u.team || ''} ${u.username || ''}`, sel: u.id === it.user_id })));
+}
+
+/** Type-to-search user picker. The chosen id lives in #tmItemUser. */
+function userPicker(choices) {
+  const cur = choices.find(c => c.sel) || choices[0];
+  const show = c => c ? `${c.label}${c.team ? ` (${c.team})` : ''}` : '';
+  return `<div class="tm-combo" id="tmUserCombo">
+          <input type="hidden" id="tmItemUser" value="${esc(cur?.value || '')}" />
+          <input class="tm-input tm-select" id="tmUserSearch" type="text" autocomplete="off" spellcheck="false" data-tm-nosubmit
+            placeholder="Type a name to search..." value="${esc(show(cur))}" data-label="${esc(show(cur))}"
+            role="combobox" aria-expanded="false" aria-controls="tmUserList" />
+          <div class="tm-combo-list" id="tmUserList" role="listbox" hidden>${choices.map(c => `
+            <button type="button" class="tm-combo-opt${c === cur ? ' sel' : ''}" role="option" data-tm-user="${esc(c.value)}"
+              data-label="${esc(show(c))}" data-q="${esc(c.q.toLowerCase())}">${esc(c.label)}${c.team ? ` <span>${esc(c.team)}</span>` : ''}</button>`).join('')}
+            <p class="tm-combo-empty" hidden>No user found</p>
+          </div>
+        </div>`;
+}
+
+function comboOpen(open) {
+  const list = document.getElementById('tmUserList');
+  const input = document.getElementById('tmUserSearch');
+  if (!list || !input) return;
+  list.hidden = !open;
+  input.setAttribute('aria-expanded', String(open));
+  if (!open) input.value = input.dataset.label || '';
+}
+
+function comboFilter(q) {
+  const list = document.getElementById('tmUserList');
+  if (!list) return;
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  let first = null;
+  list.querySelectorAll('[data-tm-user]').forEach(b => {
+    const hit = words.every(w => b.dataset.q.includes(w));
+    b.hidden = !hit;
+    b.classList.remove('active');
+    if (hit && !first) first = b;
+  });
+  if (first) first.classList.add('active');
+  list.querySelector('.tm-combo-empty').hidden = !!first;
+  comboOpen(true);
+}
+
+function comboPick(btn) {
+  const input = document.getElementById('tmUserSearch');
+  const hidden = document.getElementById('tmItemUser');
+  if (!btn || !input || !hidden) return;
+  hidden.value = btn.dataset.tmUser;
+  input.dataset.label = btn.dataset.label;
+  document.querySelectorAll('#tmUserList .tm-combo-opt').forEach(b => b.classList.toggle('sel', b === btn));
+  comboOpen(false);
+}
+
+function comboKey(event) {
+  const list = document.getElementById('tmUserList');
+  const vis = [...list.querySelectorAll('[data-tm-user]')].filter(b => !b.hidden);
+  const i = vis.findIndex(b => b.classList.contains('active'));
+  const go = n => {
+    if (list.hidden) { comboFilter(''); return; }
+    vis.forEach(b => b.classList.remove('active'));
+    const b = vis[Math.max(0, Math.min(vis.length - 1, n))];
+    if (b) { b.classList.add('active'); b.scrollIntoView({ block: 'nearest' }); }
+  };
+  if (event.key === 'ArrowDown') { event.preventDefault(); go(i + 1); return true; }
+  if (event.key === 'ArrowUp') { event.preventDefault(); go(i - 1); return true; }
+  if (event.key === 'Enter') { event.preventDefault(); if (!list.hidden) comboPick(vis[i] || vis[0]); return true; }
+  if (event.key === 'Escape' && !list.hidden) { event.preventDefault(); comboOpen(false); return true; }
+  if (event.key === 'Tab') comboOpen(false);
+  return false;
 }
 
 async function saveItem() {
@@ -1856,6 +1923,13 @@ function setTab(tab) {
 }
 
 function onClick(event) {
+  const opt = event.target?.closest?.('#tmUserList [data-tm-user]');
+  if (opt) { comboPick(opt); return; }
+  if (event.target?.id === 'tmUserSearch') {
+    if (document.getElementById('tmUserList')?.hidden) { event.target.select(); comboFilter(''); }
+  } else if (!event.target?.closest?.('#tmUserCombo') && document.getElementById('tmUserList')?.hidden === false) {
+    comboOpen(false);
+  }
   const el = event.target?.closest?.('[data-action^="tm-"]');
   if (!el || el.disabled) return;
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName)) return;
@@ -1925,6 +1999,7 @@ function onInput(event) {
     if (box) box.innerHTML = teamMembersHTML(clean(t.value));
     return;
   }
+  if (t.id === 'tmUserSearch') { comboFilter(t.value); return; }
   if (t.id === 'tmMsFilter') {
     const q = t.value.trim().toLowerCase();
     document.querySelectorAll('#tmMsGrid [data-ms-name]').forEach(l => {
@@ -1963,6 +2038,7 @@ function onChange(event) {
 
 function onKeydown(event) {
   const t = event.target;
+  if (t?.id === 'tmUserSearch' && comboKey(event)) { event.stopImmediatePropagation(); return; }
   if (event.key !== 'Enter' || !t?.closest?.('#tmModal')) return;
   // Enter in the microservice filter must not submit the work item.
   if (t.hasAttribute('data-tm-nosubmit')) {
