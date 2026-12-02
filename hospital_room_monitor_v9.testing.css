@@ -418,3 +418,14 @@ body #confirmModal .btn-primary.danger{background:#dc2626;}
 .tm-chips.col{flex-direction:column;align-items:flex-start;gap:4px;}
 .tm-items td.nowrap:first-child{white-space:nowrap;}
 .tm-items td.nowrap:nth-child(2){min-width:96px;}
+
+/* Searchable "Assign to User" picker */
+.tm-combo{position:relative;}
+.tm-combo-list{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:20;max-height:260px;overflow-y:auto;background:var(--tm-card,#fff);border:1px solid var(--tm-border,#e2e8f0);border-radius:10px;box-shadow:0 10px 30px rgba(15,23,42,.15);padding:4px;}
+.tm-combo-opt{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:left;border:0;background:none;color:inherit;font:inherit;font-size:14px;padding:8px 10px;border-radius:7px;cursor:pointer;}
+.tm-combo-opt span{font-size:12px;opacity:.6;white-space:nowrap;}
+.tm-combo-opt:hover,.tm-combo-opt.active{background:rgba(37,99,235,.1);}
+.tm-combo-opt.sel{font-weight:600;}
+.tm-combo-opt[hidden]{display:none;}
+.tm-combo-empty{margin:0;padding:10px;font-size:13px;opacity:.6;}
+:root[data-theme="dark"] .tm-combo-list{background:#1e293b;border-color:#334155;}
