@@ -488,18 +488,29 @@ function teamsBulkDialog() {
   });
 }
 
+const NEW = '__new__';
+
+/** name.surname@hellocare.ai from a Teams name (accents removed, first + last name). */
+function guessEmail(name) {
+  const t = normName(name).split(' ').filter(Boolean);
+  const local = t.length > 1 ? `${t[0]}.${t[t.length - 1]}` : (t[0] || 'user');
+  return `${local}@hellocare.ai`;
+}
+
 function teamsBulkListHTML() {
   const rows = tm.dialog?.rows || [];
   if (!rows.length) return '';
   const users = getAuthUsers().slice().sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
-  const matched = rows.filter(r => r.userId).length;
-  return `<p class="tm-help">${rows.length} found, ${matched} matched. Check the matches, fix any that are wrong, then Save.</p>
+  const matched = rows.filter(r => r.userId && r.userId !== NEW).length;
+  const toCreate = rows.filter(r => r.userId === NEW).length;
+  return `<p class="tm-help">${rows.length} found: ${matched} matched${toCreate ? `, ${toCreate} without an account (they get one when you Save; switch to Skip for anyone who shouldn’t)` : ''}. Check the list, then Save.</p>
     <div class="tm-table-wrap"><table class="tm-table">
       <thead><tr><th>Teams name</th><th>User in the app</th></tr></thead>
       <tbody>${rows.map((r, i) => `<tr>
         <td class="nowrap"><span class="tm-tp-at">@${esc(r.name)}</span></td>
         <td><select class="tm-input tm-select" data-tm-bulk="${i}">
           <option value="">Skip</option>
+          ${users.some(u => u.teamsId === r.id) ? '' : `<option value="${NEW}" ${r.userId === NEW ? 'selected' : ''}>+ Create account (${esc(guessEmail(r.name))})</option>`}
           ${users.map(u => `<option value="${esc(u.id)}" ${u.id === r.userId ? 'selected' : ''}>${esc(nameOf(u))}${u.teamsId ? (u.teamsId === r.id ? ' (already linked)' : ' (linked to someone else)') : ''}</option>`).join('')}
         </select></td></tr>`).join('')}</tbody>
     </table></div>`;
@@ -520,7 +531,7 @@ function onTeamsBulkPaste(html) {
   for (const f of found) {
     if (rows.some(r => r.id === f.id)) continue;
     const linked = users.find(u => u.teamsId === f.id);
-    rows.push({ id: f.id, name: f.name, userId: (linked || matchUser(f.name, users))?.id || '' });
+    rows.push({ id: f.id, name: f.name, userId: (linked || matchUser(f.name, users))?.id || NEW });
   }
   document.getElementById('tmTeamsBulkList').innerHTML = teamsBulkListHTML();
   const btn = document.getElementById('tmSubmit');
@@ -529,14 +540,28 @@ function onTeamsBulkPaste(html) {
 }
 
 async function saveTeamsBulk() {
-  const rows = (tm.dialog?.rows || []).filter(r => r.userId);
+  const rows = (tm.dialog?.rows || []).filter(r => r.userId && r.userId !== NEW);
+  const fresh = (tm.dialog?.rows || []).filter(r => r.userId === NEW);
+  const taken = new Set(getAuthUsers().map(u => u.username.toLowerCase()));
+  const clash = fresh.find(r => taken.has(guessEmail(r.name)));
+  if (clash) { dialogError(`${guessEmail(clash.name)} already has an account. Pick that user for @${clash.name} instead of Create.`); return; }
   const seen = new Map();
   for (const r of rows) {
     if (seen.has(r.userId)) { dialogError(`Two Teams names point to the same user: @${seen.get(r.userId)} and @${r.name}.`); return; }
     seen.set(r.userId, r.name);
   }
+  const logins = [];
+  const failed = [];
   const res = await busyDialog(async () => {
     let n = 0;
+    for (const r of fresh) {
+      const email = guessEmail(r.name);
+      const password = randomPassword();
+      const out = await createUser(email, password, 'user', { displayName: r.name, teamsId: r.id, teamsName: r.name });
+      if (out.ok) { logins.push([r.name, email, password, 'user']); n++; }
+      else failed.push(`@${r.name}: ${out.error}`);
+      await sleep(350);
+    }
     for (const r of rows) {
       const u = getAuthUsers().find(x => x.id === r.userId);
       if (!u || (u.teamsId === r.id && u.teamsName === r.name)) continue;
@@ -546,9 +571,13 @@ async function saveTeamsBulk() {
     }
     return { ok: true, n };
   });
+  if (logins.length) downloadLogins(logins);
   if (!res.ok) { dialogError(res.error); return; }
+  if (failed.length) { dialogError('Not created: ' + failed.join(' · ')); return; }
   closeDialog();
-  toast(res.n ? `${res.n} Teams ${res.n === 1 ? 'tag' : 'tags'} linked` : 'Nothing changed');
+  toast(logins.length
+    ? `${logins.length} ${logins.length === 1 ? 'account' : 'accounts'} created (logins file downloaded), ${res.n - logins.length} tags linked`
+    : (res.n ? `${res.n} Teams ${res.n === 1 ? 'tag' : 'tags'} linked` : 'Nothing changed'));
   deps.refreshUserMgmt();
   changed();
 }
@@ -636,6 +665,18 @@ async function readImportFile(input) {
   }
 }
 
+/** Downloads a CSV of new logins (made in this browser) for the admin to hand out. */
+function downloadLogins(logins) {
+  const q = v => `"${String(v).replace(/"/g, '""')}"`;
+  const csv = 'Name,Username,Password,Role\r\n' + logins.map(r => r.map(q).join(',')).join('\r\n') + '\r\n';
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  const stamp = new Date(serverNow()).toISOString().slice(0, 16).replace(/[-:T]/g, '');
+  a.download = `room-monitor-logins-${stamp}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
 function randomPassword() {
   const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
   const bytes = crypto.getRandomValues(new Uint32Array(12));
@@ -687,15 +728,7 @@ async function runImport() {
     if (Object.keys(tUpdates).length) { say('Adding team setups...'); await update(ref(db, 'testing'), tUpdates); }
 
     // 4. the logins file
-    if (logins.length) {
-      const q = v => `"${String(v).replace(/"/g, '""')}"`;
-      const csv = 'Name,Username,Password,Role\r\n' + logins.map(r => r.map(q).join(',')).join('\r\n') + '\r\n';
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-      a.download = `room-monitor-logins-${tm.date}.csv`;
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    }
+    if (logins.length) downloadLogins(logins);
     tm.dialog.done = true;
     info.innerHTML = `<ul class="tm-tp-list">
       <li>${p.ms.length} microservices and ${p.envs.length} environments added</li>
