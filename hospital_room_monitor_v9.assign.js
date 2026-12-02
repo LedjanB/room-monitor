@@ -1,0 +1,447 @@
+// ─────────────────────────────────────────────────────────────────
+//  Testing Manager: "Generate List" and "Force Assign" logic.
+//
+//  A line-for-line port of generate_assignments() and
+//  force_assign_to_environment() from the original Testing Manager
+//  backend (q3m4j1/qatesting, backend/server.py @ 91c7157), so the list
+//  comes out the same as before. Pure functions: no Firebase, no DOM.
+//  Field names are kept in the original snake_case on purpose, so this
+//  file can be compared against the Python side by side.
+//
+//  Two things are deterministic here where Python was not: conflict
+//  lists. Python built them from set() and returned list(set(...)),
+//  whose order is random per process. Here they keep first-seen order.
+//  The same names are in the list, only their order can differ.
+//
+//  Checked against the original Python on 3,000 random days (0 differences).
+//  Re-check anytime with: node tools/check_golden.mjs and
+//  node tools/check_live.mjs tools/live_2026-12-02.json
+// ─────────────────────────────────────────────────────────────────
+
+export const WAITING_ENV = 'WAITING - In Queue';
+
+// item.microservices is { msId: true/false }. Order matters (it decides the
+// order of names in the list), so callers pass it in microservice list order.
+function selectedIds(dict) {
+  return Object.keys(dict || {}).filter(k => dict[k]);
+}
+
+// Python: item.get('can_temp_branch', True)
+function canTemp(item) {
+  return item.can_temp_branch === undefined ? true : !!item.can_temp_branch;
+}
+
+function prio(item) {
+  return item.priority ?? 4;
+}
+
+function uniq(list) {
+  return [...new Set(list)];
+}
+
+// Python str comparison (code point order), not locale order.
+function cmpStr(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * @param {object[]} workItems    today's work items, in creation order
+ * @param {object[]} environments [{ id, name, is_second }], in list order
+ * @param {object[]} microservices [{ id, name }], in list order
+ * @returns {object[]} assignments, in the order the original produced them
+ */
+export function generateAssignments(workItems, environments, microservices, opts = {}) {
+  if (!workItems.length) return [];
+  // Random mode (admin setting, off by default): teams are ignored when
+  // choosing an environment and the order is shuffled. The safety rules
+  // stay: no shared microservice without a temp branch, Front-only to
+  // -second envs, FE/BE split.
+  const random = !!opts.random;
+  // legacy: behave exactly like the old app, bugs included (used by the
+  // tests that compare against lists the old app produced).
+  const legacy = !!opts.legacy;
+  const notes = new Map(); // item -> warning shown on its row(s)
+  const rng = opts.rng || Math.random;
+  const shuffled = list => {
+    const a = [...list];
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  };
+  const order = list => (random ? shuffled(list) : list);
+
+  const regularEnvs = environments.filter(e => !e.is_second);
+  const secondEnvs = environments.filter(e => e.is_second);
+
+  // "Qa-second" -> "QA", "Dev-second" -> "Dev"
+  const secondToParent = new Map();
+  for (const sec of secondEnvs) {
+    const base = sec.name.split('-second').join('').split('-Second').join('');
+    for (const reg of regularEnvs) {
+      if (reg.name.toLowerCase() === base.toLowerCase()) {
+        secondToParent.set(sec.id, reg.id);
+        break;
+      }
+    }
+  }
+
+  const msIdToName = new Map();
+  const msNameToId = new Map();
+  for (const ms of microservices) msIdToName.set(ms.id, ms.name);
+  for (const ms of microservices) msNameToId.set(ms.name, ms.id);
+  const msName = id => (msIdToName.has(id) ? msIdToName.get(id) : id);
+  const frontMsId = msNameToId.get('Front') || null;
+
+  const assignments = [];
+  const envAssignments = new Map(environments.map(e => [e.id, []]));
+
+  // STEP 1: items with a pre-selected environment (set by an admin) go first,
+  // sorted by priority.
+  const isPreSelected = item => {
+    const env = item.environment;
+    return !!env && env !== 'none' && env.trim() !== '';
+  };
+  let preSelected = workItems.filter(isPreSelected);
+  const preSet = new Set(preSelected);
+  const otherItems = workItems.filter(item => !preSet.has(item));
+  preSelected = [...preSelected].sort((a, b) => prio(a) - prio(b));
+
+  // STEP 2: the rest, grouped by team, round-robin with larger teams first.
+  const teamsItems = new Map();
+  for (const item of otherItems) {
+    if (!teamsItems.has(item.team_name)) teamsItems.set(item.team_name, []);
+    teamsItems.get(item.team_name).push(item);
+  }
+  for (const [team, items] of teamsItems) {
+    teamsItems.set(team, [...items].sort((a, b) => prio(a) - prio(b)));
+  }
+  const sortedTeams = [...teamsItems.keys()].sort((a, b) => {
+    const d = teamsItems.get(b).length - teamsItems.get(a).length;
+    return d !== 0 ? d : cmpStr(a, b);
+  });
+  const teamFairItems = [];
+  const assignedCount = new Map([...teamsItems.keys()].map(t => [t, 0]));
+  const maxPerTeam = teamsItems.size ? Math.max(...[...teamsItems.values()].map(i => i.length)) : 0;
+  for (let round = 0; round < maxPerTeam; round++) {
+    for (const team of sortedTeams) {
+      const items = teamsItems.get(team);
+      const idx = assignedCount.get(team);
+      if (idx < items.length) {
+        teamFairItems.push(items[idx]);
+        assignedCount.set(team, idx + 1);
+      }
+    }
+  }
+
+  const workItemsSorted = random
+    ? preSelected.concat(shuffled(otherItems).sort((a, b) => prio(a) - prio(b)))
+    : preSelected.concat(teamFairItems);
+
+  function checkConflicts(item, existingAssignments, selectedMsIds) {
+    let hasConflict = false;
+    let hasDifferentTeamConflict = false;
+    let canResolveWithSameTeamTemp = false;
+    const conflictList = [];
+    for (const existing of existingAssignments) {
+      const existingMs = new Set(selectedIds(existing.microservices));
+      const common = selectedMsIds.filter(id => existingMs.has(id));
+      if (common.length) {
+        conflictList.push(...common.map(msName));
+        hasConflict = true;
+        if (existing.team_name !== item.team_name) {
+          // Cross-team temp branching is only allowed via Force Assign.
+          hasDifferentTeamConflict = true;
+          if (legacy) break; // old app stopped here, so the list was incomplete
+        } else if (canTemp(item) && canTemp(existing)) {
+          canResolveWithSameTeamTemp = true;
+        }
+      }
+    }
+    return { hasConflict, hasDifferentTeamConflict, canResolveWithSameTeamTemp, conflictList };
+  }
+
+  const result = (item, fields) => ({
+    user_id: item.user_id,
+    user_name: item.user_name,
+    team_name: item.team_name,
+    work_item_name: item.work_item_name,
+    ...fields,
+  });
+
+  for (const item of workItemsSorted) {
+    const selectedMsIds = selectedIds(item.microservices);
+    const selectedMsNames = selectedMsIds.map(msName);
+
+    // -second environments are ONLY for the Front microservice.
+    const hasFront = frontMsId ? selectedMsIds.includes(frontMsId) : selectedMsNames.includes('Front');
+    const backendMsIds = frontMsId ? selectedMsIds.filter(id => id !== frontMsId) : [];
+    const onlyFront = hasFront && selectedMsIds.length === 1;
+    const hasBackend = backendMsIds.length > 0;
+    const hasMixed = hasFront && hasBackend;
+
+    let assigned = false;
+    let assignedEnv = null;
+    let isTempBranch = false;
+    let conflicts = [];
+
+    const assign = (env, existing, cr) => {
+      existing.push(item);
+      assignedEnv = env.name;
+      assigned = true;
+      if (cr) {
+        isTempBranch = true;
+        conflicts = uniq(cr.conflictList);
+      }
+    };
+
+    // STRATEGY 0: pre-selected environment, assigned directly (admin decision).
+    const targetEnv = item.environment;
+    if (targetEnv && targetEnv !== 'none' && targetEnv.trim()) {
+      const targetEnvObj = environments.find(e => e.name === targetEnv);
+      if (!targetEnvObj && !legacy) notes.set(item, `Picked env "${targetEnv}" no longer exists`);
+      if (targetEnvObj) {
+        const existing = envAssignments.get(targetEnvObj.id);
+        const cr = checkConflicts(item, existing, selectedMsIds);
+        existing.push(item);
+        assignedEnv = targetEnv;
+        assigned = true;
+        if (cr.hasConflict) {
+          isTempBranch = true;
+          conflicts = uniq(cr.conflictList);
+        }
+      }
+    }
+    if (assigned) {
+      assignments.push(result(item, {
+        assigned_environment: assignedEnv,
+        microservices: selectedMsNames,
+        is_temp_branch: isTempBranch,
+        conflicts: conflicts.length ? conflicts : ['Pre-selected by Admin'],
+      }));
+      continue;
+    }
+
+    // STRATEGY 1: only Front -> try -second environments first.
+    if (onlyFront && secondEnvs.length) {
+      // a -second env where the same team already is
+      for (const env of random ? [] : secondEnvs) {
+        const existing = envAssignments.get(env.id);
+        if (!existing.length) continue;
+        if (!existing.some(e => e.team_name === item.team_name)) continue;
+        const cr = checkConflicts(item, existing, selectedMsIds);
+        if (!cr.hasConflict) { assign(env, existing); break; }
+        if (!cr.hasDifferentTeamConflict && cr.canResolveWithSameTeamTemp) { assign(env, existing, cr); break; }
+      }
+      // an empty -second env
+      if (!assigned) {
+        for (const env of order(secondEnvs)) {
+          const existing = envAssignments.get(env.id);
+          if (!existing.length) { assign(env, existing); break; }
+        }
+      }
+      // any -second env without a cross-team conflict
+      if (!assigned) {
+        for (const env of order(secondEnvs)) {
+          const existing = envAssignments.get(env.id);
+          if (!existing.length) continue;
+          const cr = checkConflicts(item, existing, selectedMsIds);
+          if (!cr.hasConflict) { assign(env, existing); break; }
+          if (cr.hasDifferentTeamConflict) continue;
+          if (cr.canResolveWithSameTeamTemp) { assign(env, existing, cr); break; }
+        }
+      }
+    }
+    if (assigned && onlyFront) {
+      assignments.push(result(item, {
+        assigned_environment: assignedEnv,
+        microservices: selectedMsNames,
+        is_temp_branch: isTempBranch,
+        conflicts,
+      }));
+      continue;
+    }
+
+    // STRATEGY 2: regular environments.
+    // 1. where ONLY the same team is
+    for (const env of random ? [] : regularEnvs) {
+      const existing = envAssignments.get(env.id);
+      if (!existing.length) continue;
+      if (!existing.every(e => e.team_name === item.team_name)) continue;
+      const cr = checkConflicts(item, existing, selectedMsIds);
+      if (!cr.hasConflict) { assign(env, existing); break; }
+      if (cr.canResolveWithSameTeamTemp) { assign(env, existing, cr); break; }
+    }
+    // 2. an empty environment
+    if (!assigned) {
+      for (const env of order(regularEnvs)) {
+        const existing = envAssignments.get(env.id);
+        if (!existing.length) { assign(env, existing); break; }
+      }
+    }
+    // 3. other teams, but NO shared microservice at all
+    if (!assigned) {
+      for (const env of order(regularEnvs)) {
+        const existing = envAssignments.get(env.id);
+        if (!existing.length) continue;
+        const cr = checkConflicts(item, existing, selectedMsIds);
+        if (!cr.hasConflict) { assign(env, existing); break; }
+      }
+    }
+
+    // STRATEGY 3: split, Front to a -second env and the rest to its parent.
+    if (!assigned && hasMixed && secondEnvs.length) {
+      for (const secEnv of order(secondEnvs)) {
+        const parentEnvId = secondToParent.get(secEnv.id);
+        if (!parentEnvId) continue;
+        const secExisting = envAssignments.get(secEnv.id);
+        const parentExisting = envAssignments.get(parentEnvId);
+
+        // Only the same team in -second environments.
+        if (secExisting.length && secExisting.some(e => e.team_name !== item.team_name)) continue;
+        let frontConflictInSec = false;
+        const frontTempConflicts = [];
+        for (const existing of secExisting) {
+          if (selectedIds(existing.microservices).includes(frontMsId)) {
+            frontTempConflicts.push(existing.user_name);
+            if (!(canTemp(item) && canTemp(existing))) {
+              frontConflictInSec = true;
+              break;
+            }
+          }
+        }
+        if (frontConflictInSec) continue;
+
+        // Only the same team in the parent.
+        if (parentExisting.length && parentExisting.some(e => e.team_name !== item.team_name)) continue;
+        let canTempInParent = true;
+        const beConflicts = [];
+        for (const existing of parentExisting) {
+          const existingMs = new Set(selectedIds(existing.microservices));
+          const commonBe = backendMsIds.filter(id => existingMs.has(id));
+          if (commonBe.length) {
+            beConflicts.push(...commonBe.map(msName));
+            if (!(canTemp(item) && canTemp(existing))) canTempInParent = false;
+          }
+        }
+        // The old app never skipped here (its be_conflict_in_parent flag was
+        // never set), so two people could share a backend service without a
+        // temp branch. Fixed unless legacy.
+        if (!legacy && beConflicts.length && !canTempInParent) continue;
+
+        const parentEnvName = regularEnvs.filter(e => e.id === parentEnvId)[0].name;
+        const feNeedsTemp = frontTempConflicts.length > 0;
+        secExisting.push({ ...item, microservices: frontMsId ? { [frontMsId]: true } : { Front: true } });
+        parentExisting.push({ ...item, microservices: Object.fromEntries(backendMsIds.map(id => [id, true])) });
+
+        assignments.push({
+          user_id: item.user_id,
+          user_name: item.user_name,
+          team_name: item.team_name,
+          work_item_name: `${item.work_item_name} (FE)`,
+          assigned_environment: secEnv.name,
+          microservices: ['Front'],
+          is_temp_branch: feNeedsTemp,
+          conflicts: feNeedsTemp ? [`Front conflict with ${frontTempConflicts.join(', ')}`] : [],
+        });
+        assignments.push({
+          user_id: item.user_id,
+          user_name: item.user_name,
+          team_name: item.team_name,
+          work_item_name: `${item.work_item_name} (BE)`,
+          assigned_environment: parentEnvName,
+          microservices: backendMsIds.map(msName),
+          is_temp_branch: beConflicts.length > 0 && canTempInParent,
+          conflicts: beConflicts.length ? uniq(beConflicts) : [],
+        });
+        assigned = true;
+        break;
+      }
+    }
+    if (assigned && hasMixed && !assignedEnv) continue; // split already added both rows
+
+    if (!assigned) {
+      assignments.push(result(item, {
+        assigned_environment: WAITING_ENV,
+        microservices: selectedMsNames,
+        is_temp_branch: false,
+        conflicts: ['No available environment'],
+      }));
+      continue;
+    }
+
+    assignments.push(result(item, {
+      assigned_environment: assignedEnv,
+      microservices: selectedMsNames,
+      is_temp_branch: isTempBranch,
+      conflicts,
+    }));
+  }
+
+  if (notes.size) {
+    for (const [item, note] of notes) {
+      for (const a of assignments) {
+        if (a.user_id === item.user_id && baseName(a.work_item_name) === item.work_item_name) {
+          a.conflicts = [note, ...a.conflicts.filter(c => c !== 'Pre-selected by Admin')];
+        }
+      }
+    }
+  }
+  return assignments;
+}
+
+const baseName = n => String(n).split(' (FE)').join('').split(' (BE)').join('');
+
+/** Which work items get which assigned_environment after a Generate. Same
+ *  as the original: matched on user + exact work item name, so the
+ *  "(FE)" / "(BE)" halves of a split don't match their item. */
+export function workItemEnvUpdates(assignments, workItems, opts = {}) {
+  const out = new Map(); // item id -> env
+  for (const a of assignments) {
+    for (const item of workItems) {
+      if (item.user_id === a.user_id && item.work_item_name === a.work_item_name) {
+        out.set(item.id, a.assigned_environment);
+      }
+    }
+  }
+  if (opts.legacy) return out;
+  // Fix: a split item gets both halves, e.g. "QA-second (FE) + QA (BE)".
+  for (const item of workItems) {
+    const fe = assignments.find(a => a.user_id === item.user_id && a.work_item_name === `${item.work_item_name} (FE)`);
+    const be = assignments.find(a => a.user_id === item.user_id && a.work_item_name === `${item.work_item_name} (BE)`);
+    if (fe && be && !out.has(item.id)) out.set(item.id, `${fe.assigned_environment} (FE) + ${be.assigned_environment} (BE)`);
+  }
+  return out;
+}
+
+/**
+ * Force assign a waiting row to an environment. Port of
+ * force_assign_to_environment(). Returns null when the row or the
+ * environment is gone, otherwise the row's index, the new row and the
+ * conflicts to show.
+ */
+export function forceAssign(assignments, { user_id, work_item_name, target_environment }, environments) {
+  const index = assignments.findIndex(a =>
+    a.user_id === user_id && a.work_item_name === work_item_name && a.assigned_environment === WAITING_ENV);
+  if (index === -1) return { error: 'Assignment not found in waiting list' };
+  if (!environments.some(e => e.name === target_environment)) return { error: 'Environment not found' };
+
+  const waiting = assignments[index];
+  const waitingMs = waiting.microservices || [];
+  const conflicts = [];
+  for (const existing of assignments) {
+    if (existing.assigned_environment !== target_environment) continue;
+    const existingMs = new Set(existing.microservices || []);
+    const common = uniq(waitingMs.filter(ms => existingMs.has(ms)));
+    if (common.length) {
+      conflicts.push(...common);
+      conflicts.push(`with ${existing.user_name}`);
+    }
+  }
+  const row = {
+    ...waiting,
+    assigned_environment: target_environment,
+    is_temp_branch: conflicts.length > 0,
+    conflicts: conflicts.length ? uniq(conflicts) : ['Force assigned by Admin'],
+  };
+  const baseName = work_item_name.split(' (FE)').join('').split(' (BE)').join('');
+  return { index, row, conflicts: uniq(conflicts), baseName };
+}

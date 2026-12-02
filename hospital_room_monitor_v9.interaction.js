@@ -7,6 +7,7 @@ import {
   getAuthUsers,
   getAuthSession,
   isAdminSession,
+  isLoggedIn,
   subscribeOwnProfile,
 } from './hospital_room_monitor_v9.auth.js';
 import {
@@ -46,6 +47,7 @@ import {
   pruneTrash,
 } from './hospital_room_monitor_v9.data.js';
 import { ensureGrid, cellKey, firstEmptyCell, GRID_MAX } from './hospital_room_monitor_v9.grid.js';
+import { initTesting, stopTesting } from './hospital_room_monitor_v9.testing.js';
 import {
   render,
   renderLogin,
@@ -1650,6 +1652,7 @@ function handleClick(event) {
     login(username, password).then(async result => {
       if (!result.ok) { renderLogin(result.error); return; }
       await startLiveSync();
+      state.app = 'home'; // the chooser
       render();
     });
     return;
@@ -1664,6 +1667,7 @@ function handleClick(event) {
       if (!result.ok) { renderSetup(result.error); return; }
       // createUser already signed the new admin in on this browser.
       await startLiveSync();
+      state.app = 'home';
       render();
     });
     return;
@@ -1671,8 +1675,12 @@ function handleClick(event) {
 
   if (action === 'do-logout') {
     stopLiveSync();
+    stopTesting();
+    closePanel();
     logout();
     state.currentRoom = null;
+    state.app = 'home';
+    document.title = 'Hellocare';
     renderLogin();
     return;
   }
@@ -1698,8 +1706,10 @@ function handleClick(event) {
     const username = document.getElementById('newUserName')?.value || '';
     const password = document.getElementById('newUserPass')?.value || '';
     const role     = document.getElementById('newUserRole')?.value || 'user';
+    const displayName = document.getElementById('newUserDisplay')?.value || '';
+    const team     = document.getElementById('newUserTeam')?.value || '';
     const errorEl  = document.getElementById('addUserError');
-    createUser(username, password, role).then(result => {
+    createUser(username, password, role, { displayName, team }).then(result => {
       if (!result.ok) {
         if (errorEl) { errorEl.textContent = result.error; errorEl.style.display = 'block'; }
         return;
@@ -1754,7 +1764,18 @@ function handleClick(event) {
   }
 }
 
+/** Switches between the chooser, Room Monitor and Testing Manager. */
+function openTool(tool) {
+  if (!['home', 'rooms', 'testing'].includes(tool) || tool === state.app) return;
+  clearSearch();
+  closePanel(); // the device panel lives outside the page and would float over the other tool
+  state.app = tool;
+  render();
+  window.scrollTo(0, 0);
+}
+
 const actionHandlers = {
+  'open-tool': target => openTool(target.dataset.tool),
   'goto-device': target => goToDevice(getDeviceId(target), target.dataset.room),
   'switch-floor': target => switchFloor(target.dataset.floor),
   'open-room': target => openRoom(target.dataset.room),
@@ -1917,6 +1938,9 @@ export async function startLiveSync() {
     // note/employee/reason field (same failure mode, same fix) — the
     // update is still applied to the in-memory state above, it just waits
     // to redraw until the field is no longer focused.
+    // Only the Room Monitor page shows this data; the chooser and Testing
+    // Manager don't need a redraw (Testing Manager has its own listeners).
+    if (state.app !== 'rooms') return;
     const active = document.activeElement;
     const typing = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA');
     if (!document.querySelector('.dragging') && !typing) render();
@@ -2286,6 +2310,21 @@ export function initApp() {
   document.addEventListener('pointermove', corrPointerMove);
   document.addEventListener('pointerup', corrPointerUp);
   initBackButtonGuard();
+  initTesting({
+    render,
+    showToast,
+    openConfirm,
+    toggleTheme() {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      setThemePref(dark ? 'light' : 'dark');
+      render();
+    },
+    refreshUserMgmt() {
+      const modal = document.getElementById('userMgmtModal');
+      const body = document.getElementById('userMgmtBody');
+      if (modal?.classList.contains('open') && body) body.innerHTML = renderUserMgmtContent();
+    },
+  });
   applyTheme();
   // "Auto" follows the OS live, e.g. when Windows switches to dark at night.
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
@@ -2308,7 +2347,8 @@ function stepBackInApp() {
   if (sr?.classList.contains('open')) { clearSearch(); return; }
   const panelBg = document.getElementById('panelBg');
   if (panelBg?.classList.contains('open')) { closePanel(); return; }
-  if (state.currentRoom) { goBack(); return; }
+  if (state.currentRoom && state.app === 'rooms') { goBack(); return; }
+  if (state.app !== 'home' && isLoggedIn()) openTool('home');
 }
 
 function initBackButtonGuard() {

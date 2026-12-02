@@ -15,12 +15,48 @@ const initFlagRef = ref(db, 'meta/initialized');
 const EMAIL_DOMAIN = 'hrm.local';
 
 let _data     = { users: [] }; // populated for admins only (see attachUsersListener)
-let _session  = null;          // { id, username, role }
+let _session  = null;          // { id, username, role, displayName, team }
 let _firstRun = true;
 let _usersUnsub = null;
 let _ownProfileUnsub = null;
+const _usersListeners = new Set();
+
+// Optional profile fields used by the Testing Manager. displayName is the
+// name shown in lists ("Ledjan Bajrami"); team decides who shares a test
+// environment. Both can be empty.
+const PROFILE_MAX = 60;
+function cleanProfileText(v) {
+  return String(v ?? '').replace(/\s+/g, ' ').trim();
+}
+
+function sessionFrom(id, profile) {
+  return {
+    id,
+    username: profile.username,
+    role: profile.role,
+    displayName: profile.displayName || '',
+    team: profile.team || '',
+  };
+}
+
+/** Name to show for a user: their display name, or the username. */
+export function nameOf(user) {
+  return (user && (user.displayName || user.username)) || '';
+}
+
+/** Called whenever the users list changes (admins only get the list). */
+export function subscribeUsersList(fn) {
+  _usersListeners.add(fn);
+  return () => _usersListeners.delete(fn);
+}
+function notifyUsersList() {
+  _usersListeners.forEach(fn => { try { fn(); } catch (e) { console.warn(e); } });
+}
 
 function usernameToEmail(username) {
+  // A username that is already an email (name.surname@company) is used as is.
+  const raw = (username || '').trim().toLowerCase();
+  if (/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(raw)) return raw;
   const local = (username || '').trim().toLowerCase().replace(/[^a-z0-9._-]/g, '') || 'user';
   return `${local}@${EMAIL_DOMAIN}`;
 }
@@ -37,6 +73,7 @@ function attachUsersListener() {
   if (_usersUnsub || _session?.role !== 'admin') return;
   _usersUnsub = onValue(usersRef, snap => {
     _data = { users: snap.exists() ? Object.values(snap.val()) : [] };
+    notifyUsersList();
   }, e => {
     // Rules deny this once we're no longer admin — reset the guard so a
     // later re-promotion (same browser session) can re-attach instead of
@@ -55,7 +92,8 @@ function detachUsersListener() {
 /** Keeps _session.role live: without this, a promotion/demotion made by
  *  another admin only takes effect for the affected browser after a
  *  logout/login, even though the database rules enforce the new role
- *  immediately — the UI would just look stale in the meantime. */
+ *  immediately — the UI would just look stale in the meantime. Display
+ *  name and team are kept live the same way. */
 export function subscribeOwnProfile(onRoleChange) {
   if (_ownProfileUnsub || !_session) return () => {};
   const myId = _session.id;
@@ -63,12 +101,17 @@ export function subscribeOwnProfile(onRoleChange) {
   _ownProfileUnsub = onValue(myRef, snap => {
     if (!snap.exists() || !_session || _session.id !== myId) return;
     const profile = snap.val();
-    if (profile.role !== _session.role) {
-      _session.role = profile.role;
+    const next = sessionFrom(myId, profile);
+    const roleChanged = next.role !== _session.role;
+    const otherChanged = next.displayName !== _session.displayName || next.team !== _session.team
+      || next.username !== _session.username;
+    if (!roleChanged && !otherChanged) return;
+    Object.assign(_session, next);
+    if (roleChanged) {
       if (profile.role === 'admin') attachUsersListener();
       else detachUsersListener();
-      onRoleChange();
     }
+    onRoleChange();
   }, e => console.warn('Failed to sync own profile', e));
   return () => {
     if (_ownProfileUnsub) { _ownProfileUnsub(); _ownProfileUnsub = null; }
@@ -95,7 +138,7 @@ export async function loadAuth() {
         const snap = await get(ref(db, `users/${fbUser.uid}`));
         if (snap.exists()) {
           const profile = snap.val();
-          _session = { id: fbUser.uid, username: profile.username, role: profile.role };
+          _session = sessionFrom(fbUser.uid, profile);
           attachUsersListener();
         } else {
           // Firebase account exists but was never provisioned (or an
@@ -122,6 +165,7 @@ export function isAdminSession() { return _session?.role === 'admin'; }
 export function getAuthUsers() {
   return _data.users.map(u => ({
     id: u.id, username: u.username, role: u.role, createdAt: u.createdAt,
+    displayName: u.displayName || '', team: u.team || '', teamsId: u.teamsId || '', teamsName: u.teamsName || '',
   }));
 }
 
@@ -153,7 +197,7 @@ export async function login(username, password) {
     return { ok: false, error: 'This account is not set up. Ask an admin to add you.' };
   }
 
-  _session = { id: cred.user.uid, username: profile.username, role: profile.role };
+  _session = sessionFrom(cred.user.uid, profile);
   attachUsersListener();
   return { ok: true };
 }
@@ -167,11 +211,16 @@ export function logout() {
 
 // ── user management (admin-only operations) ───────────────────────
 
-export async function createUser(username, password, role) {
+export async function createUser(username, password, role, extra = {}) {
   const name = (username || '').trim();
+  const displayName = cleanProfileText(extra.displayName);
+  const team = cleanProfileText(extra.team);
+  if (displayName.length > PROFILE_MAX) return { ok: false, error: `Display name must be ${PROFILE_MAX} characters or less.` };
+  if (team.length > PROFILE_MAX) return { ok: false, error: `Team must be ${PROFILE_MAX} characters or less.` };
+  if (extra.teamsId && !cleanTeams(extra.teamsId, extra.teamsName)) return { ok: false, error: 'That Teams mention could not be read. Paste it again.' };
   if (!name)            return { ok: false, error: 'Username is required.' };
   if (name.length < 2)  return { ok: false, error: 'Username must be at least 2 characters.' };
-  if (name.length > 40) return { ok: false, error: 'Username must be 40 characters or less.' };
+  if (name.length > 60) return { ok: false, error: 'Username must be 60 characters or less.' };
   if (!password || password.length < 6)
     return { ok: false, error: 'Password must be at least 6 characters.' };
   if (!['admin', 'user'].includes(role))
@@ -188,6 +237,10 @@ export async function createUser(username, password, role) {
   }
 
   const user = { id: uid, username: name, role, createdAt: new Date().toISOString() };
+  if (displayName) user.displayName = displayName;
+  if (team) user.team = team;
+  const tl = extra.teamsId ? cleanTeams(extra.teamsId, extra.teamsName) : null;
+  if (tl) { user.teamsId = tl.id; user.teamsName = tl.name; }
 
   if (_firstRun) {
     // Bootstrap: sign the new admin in on this browser, then let them
@@ -198,7 +251,7 @@ export async function createUser(username, password, role) {
       await set(ref(db, `users/${uid}`), user);
       await set(initFlagRef, true);
       _firstRun = false;
-      _session = { id: uid, username: name, role };
+      _session = sessionFrom(uid, user);
       attachUsersListener();
     } catch (e) {
       return { ok: false, error: 'Account created but setup failed — please try logging in.' };
@@ -213,7 +266,10 @@ export async function createUser(username, password, role) {
       console.warn('Failed to save user profile', e);
       return { ok: false, error: 'The account was created but saving its profile failed — check your connection and try again.' };
     }
-    _data.users.push(user);
+    // The live listener may already have added them (it fires before set()
+    // resolves); pushing again showed the new user twice until the next sync.
+    if (!_data.users.some(u => u.id === uid)) _data.users.push(user);
+    notifyUsersList();
   }
 
   return { ok: true, user };
@@ -241,6 +297,7 @@ export async function removeUser(userId) {
     return { ok: false, error: 'Could not delete the user — check your connection and try again.' };
   }
   _data.users = _data.users.filter(u => u.id !== userId);
+  notifyUsersList();
   return { ok: true };
 }
 
@@ -262,5 +319,55 @@ export async function setUserRole(userId, newRole) {
   }
   user.role = newRole;
   if (_session && _session.id === userId) _session.role = newRole;
+  notifyUsersList();
+  return { ok: true };
+}
+
+/** Sets a user's display name and team (admin only). Empty clears it. */
+/** A Teams mention link: { id: '8:orgid:<guid>', name } or null when invalid. */
+function cleanTeams(id, name) {
+  const i = String(id ?? '').trim();
+  const n = String(name ?? '').replace(/\s+/g, ' ').trim();
+  if (!/^8:orgid:[0-9a-f-]{36}$/i.test(i) || !n || n.length > 80) return null;
+  return { id: i.toLowerCase(), name: n };
+}
+
+export async function updateUserProfile(userId, { displayName, team, teamsId, teamsName }) {
+  const user = _data.users.find(u => u.id === userId);
+  if (!user) return { ok: false, error: 'User not found.' };
+  const patch = {};
+  if (displayName !== undefined) {
+    const v = cleanProfileText(displayName);
+    if (v.length > PROFILE_MAX) return { ok: false, error: `Display name must be ${PROFILE_MAX} characters or less.` };
+    patch.displayName = v || null;
+  }
+  if (team !== undefined) {
+    const v = cleanProfileText(team);
+    if (v.length > PROFILE_MAX) return { ok: false, error: `Team must be ${PROFILE_MAX} characters or less.` };
+    patch.team = v || null;
+  }
+  if (teamsId !== undefined) {
+    if (!teamsId) { patch.teamsId = null; patch.teamsName = null; }
+    else {
+      const tl = cleanTeams(teamsId, teamsName);
+      if (!tl) return { ok: false, error: 'That Teams mention could not be read. Paste it again.' };
+      patch.teamsId = tl.id; patch.teamsName = tl.name;
+    }
+  }
+  if (!Object.keys(patch).length) return { ok: true };
+  try {
+    await update(ref(db, `users/${userId}`), patch);
+  } catch (e) {
+    console.warn('Failed to update user', e);
+    return { ok: false, error: 'Could not save the user — check your connection and try again.' };
+  }
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === null) delete user[k]; else user[k] = v;
+  }
+  if (_session && _session.id === userId) {
+    if ('displayName' in patch) _session.displayName = patch.displayName || '';
+    if ('team' in patch) _session.team = patch.team || '';
+  }
+  notifyUsersList();
   return { ok: true };
 }

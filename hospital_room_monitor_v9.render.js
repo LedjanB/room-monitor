@@ -2,7 +2,10 @@ import {
   isAdminSession,
   getAuthSession,
   getAuthUsers,
+  nameOf,
 } from './hospital_room_monitor_v9.auth.js';
+import { renderTestingView } from './hospital_room_monitor_v9.testing.js';
+import { shellHeaderHTML } from './hospital_room_monitor_v9.shell.js';
 import {
   state,
   floors,
@@ -310,42 +313,86 @@ export function deviceHTML(dev, room) {
   </div>`;
 }
 
+const TOOL_TITLES = { home: 'HELLOCARE', rooms: 'HELLOCARE ROOM MONITOR', testing: 'HELLOCARE TESTING MANAGER' };
+const DOC_TITLES = { home: 'Hellocare', rooms: 'Hellocare Room Monitor', testing: 'Hellocare Testing Manager' };
+
+function toolSwitchHTML() {
+  const tool = (id, label, short) => `<button type="button" class="hdr-tool${state.app === id ? ' active' : ''}" data-action="open-tool" data-tool="${id}" aria-pressed="${state.app === id}"><span class="hdr-tool-long">${label}</span><span class="hdr-tool-short">${short}</span></button>`;
+  return `<div class="hdr-tools" role="group" aria-label="Switch tool">${tool('testing', 'Testing Manager', 'Testing')}${tool('rooms', 'Room Monitor', 'Rooms')}</div>`;
+}
+
 export function renderHeader() {
+  const v = state.app;
+  if (!getAuthSession()) return shellHeaderHTML({ signedIn: false });
+  if (v === 'home') return shellHeaderHTML({});
   // Room/device totals live in Edit floor now, not in the header.
   const session = getAuthSession();
   const isAdm = isAdminSession();
+  const view = state.app;
+  const rooms = view === 'rooms';
   const roleChip = session
     ? `<span class="hdr-role-chip ${session.role === 'admin' ? 'admin' : 'user'}">${session.role === 'admin' ? 'Admin' : 'User'}</span>`
     : '';
   const unread = session ? getUnreadNotificationCount() : 0;
 
-  return `<div class="hdr">
+  return `<div class="hdr hdr-view-${view}">
     <div class="hdr-left">
-      <div class="hdr-mark"></div>
-      <div class="hdr-title">HELLOCARE ROOM MONITOR</div>
+      <button type="button" class="hdr-home" data-action="open-tool" data-tool="home" title="Choose a tool" aria-label="Home: choose a tool">
+        <img src="hellocare-logo.png" alt="HelloCare" class="hdr-logo" />
+        <span class="hdr-title">Room Monitor</span>
+      </button>
+      ${session && view !== 'home' ? toolSwitchHTML() : ''}
     </div>
     <div class="hdr-right">
-      <div class="hdr-search-wrap">
+      ${rooms ? `<div class="hdr-search-wrap">
         <div class="hdr-search">
-          <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><circle cx="6" cy="6" r="4.5" stroke="white" stroke-width="1.6"/><path d="M9.5 9.5L13 13" stroke="white" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><circle cx="6" cy="6" r="4.5" stroke="currentColor" stroke-width="1.6"/><path d="M9.5 9.5L13 13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
           <input type="text" placeholder="Search SN, device, room, note..." id="snSearchInput" />
         </div>
       </div>
-      <button class="hdr-quick-btn${state.searchFilters?.status === STATUS.FREE ? ' active' : ''}" data-action="show-free-now" type="button" title="Show every free device across all floors">Free Now</button>
+      <button class="hdr-quick-btn${state.searchFilters?.status === STATUS.FREE ? ' active' : ''}" data-action="show-free-now" type="button" title="Show every free device across all floors">Free Now</button>` : ''}
       <button class="hdr-theme-btn hdr-settings-btn" data-action="open-settings" type="button" title="Settings" aria-label="Settings"><svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M8 10.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z" stroke="currentColor" stroke-width="1.5"/><path d="M13.1 9.6l1.1.9-1.3 2.3-1.4-.5a5 5 0 0 1-1.4.8L9.9 14.5H7.3l-.3-1.4a5 5 0 0 1-1.4-.8l-1.4.5-1.3-2.3 1.1-.9a5 5 0 0 1 0-1.6l-1.1-.9 1.3-2.3 1.4.5a5 5 0 0 1 1.4-.8l.3-1.5h2.6l.3 1.5a5 5 0 0 1 1.4.8l1.4-.5 1.3 2.3-1.1.9a5 5 0 0 1 0 1.6z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg><span class="hdr-theme-lbl">Settings</span></button>
       ${session ? `
-        <button class="hdr-bell-btn" data-action="open-notifications" type="button" title="Recent activity">
+        ${rooms ? `<button class="hdr-bell-btn" data-action="open-notifications" type="button" title="Recent activity">
           🔔<span class="hdr-bell-badge" id="notifBadge" ${unread === 0 ? 'hidden' : ''}>${unread > 99 ? '99+' : unread}</span>
-        </button>
+        </button>` : ''}
         <div class="hdr-user-info">
-          <span class="hdr-username">${esc(session.username)}</span>
+          <span class="hdr-username">${esc(nameOf(session))}</span>
           ${roleChip}
         </div>
-        ${isAdm ? `<button class="hdr-action-btn" data-action="open-user-mgmt" type="button">Users</button>` : ''}
-        <button class="hdr-action-btn signout" data-action="do-logout" type="button">Sign Out</button>
+        ${isAdm && rooms ? `<button class="hdr-action-btn" data-action="open-user-mgmt" type="button">Users</button>` : ''}
+        <button class="hdr-action-btn signout" data-action="do-logout" type="button">Logout</button>
       ` : ''}
     </div>
   </div>`;
+}
+
+const HOME_ICON_ROOMS = '<svg width="44" height="44" viewBox="0 0 44 44" fill="none" aria-hidden="true"><rect x="4" y="6" width="36" height="32" rx="5" stroke="currentColor" stroke-width="2.2"/><path d="M4 22h36M18 6v12M26 26v12" stroke="currentColor" stroke-width="2.2"/><circle cx="11" cy="13" r="2.2" fill="#2fbf62"/><circle cx="33" cy="31" r="2.2" fill="#e0574b"/><circle cx="11" cy="31" r="2.2" fill="#2fbf62"/></svg>';
+const HOME_ICON_TESTING = '<svg width="44" height="44" viewBox="0 0 44 44" fill="none" aria-hidden="true"><rect x="8" y="5" width="28" height="34" rx="5" stroke="currentColor" stroke-width="2.2"/><path d="M15 15h14M15 22h14M15 29h8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M27 29l2.5 2.5L34 26" stroke="#2f6fed" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+/** The chooser shown after sign in: Room Monitor or Testing Manager. */
+export function renderHome() {
+  const session = getAuthSession();
+  const first = (nameOf(session) || '').split(' ')[0];
+  return `<main class="home-wrap">
+    <div class="home-head">
+      <h1 class="home-title">Hi${first ? `, ${esc(first)}` : ''}</h1>
+    </div>
+    <div class="home-cards">
+      <button type="button" class="home-card" data-action="open-tool" data-tool="testing">
+        <span class="home-icon testing">${HOME_ICON_TESTING}</span>
+        <span class="home-card-title">Testing Manager</span>
+        <span class="home-card-text">Today's work items and which test environment each one gets.</span>
+        <span class="home-card-go">Open Testing Manager →</span>
+      </button>
+      <button type="button" class="home-card" data-action="open-tool" data-tool="rooms">
+        <span class="home-icon rooms">${HOME_ICON_ROOMS}</span>
+        <span class="home-card-title">Room Monitor</span>
+        <span class="home-card-text">Rooms, devices and who is using what right now.</span>
+        <span class="home-card-go">Open Room Monitor →</span>
+      </button>
+    </div>
+  </main>`;
 }
 
 // ── Theme (System / Light / Dark) ──────────────────────────────────
@@ -1402,14 +1449,11 @@ export function renderLogin(errorMsg = '') {
   const app = document.getElementById('app');
   if (!app) return;
   app.innerHTML = `
-    <div class="auth-screen">
-      <div class="auth-brand">
-        <div class="hdr-mark"></div>
-        <span class="auth-brand-name">Hellocare Room Monitor</span>
-      </div>
+    <div class="auth-screen tm-page">
       <div class="auth-card">
+        <img src="hellocare-logo.png" alt="HelloCare" class="auth-logo" />
         <h1 class="auth-title">Sign In</h1>
-        <p class="auth-sub">Sign in to access the monitoring dashboard.</p>
+        <p class="auth-sub">One sign in for Room Monitor and Testing Manager.</p>
         ${errorMsg ? `<div class="auth-error-banner">${esc(errorMsg)}</div>` : ''}
         <div class="field-group">
           <label class="field-label" for="loginUser">Username</label>
@@ -1433,12 +1477,9 @@ export function renderSetup(errorMsg = '') {
   const app = document.getElementById('app');
   if (!app) return;
   app.innerHTML = `
-    <div class="auth-screen">
-      <div class="auth-brand">
-        <div class="hdr-mark"></div>
-        <span class="auth-brand-name">Hellocare Room Monitor</span>
-      </div>
+    <div class="auth-screen tm-page">
       <div class="auth-card">
+        <img src="hellocare-logo.png" alt="HelloCare" class="auth-logo" />
         <h1 class="auth-title">Create Admin Account</h1>
         <p class="auth-sub">No accounts exist yet. Set up the first admin account to get started.</p>
         ${errorMsg ? `<div class="auth-error-banner">${esc(errorMsg)}</div>` : ''}
@@ -1473,14 +1514,21 @@ export function renderUserMgmtContent() {
   const userRows = users.map(u => {
     const isSelf = session && session.id === u.id;
     const isAdm  = u.role === 'admin';
+    const meta = [u.displayName, u.team ? `Team: ${u.team}` : 'No team'].filter(Boolean).map(esc).join(' · ');
     return `
     <div class="umgmt-row">
       <div class="umgmt-row-left">
-        <span class="umgmt-username">${esc(u.username)}</span>
-        ${isSelf ? '<span class="umgmt-you">you</span>' : ''}
-        <span class="umgmt-role-chip ${u.role}">${isAdm ? 'Admin' : 'User'}</span>
+        <div class="umgmt-who">
+          <div class="umgmt-who-top">
+            <span class="umgmt-username">${esc(u.username)}</span>
+            ${isSelf ? '<span class="umgmt-you">you</span>' : ''}
+            <span class="umgmt-role-chip ${u.role}">${isAdm ? 'Admin' : 'User'}</span>
+          </div>
+          <span class="umgmt-meta${u.team ? '' : ' none'}">${meta}</span>
+        </div>
       </div>
       <div class="umgmt-row-right">
+        <button class="btn-mini" data-action="tm-edit-user" data-user-id="${u.id}" type="button">Edit</button>
         ${isSelf ? '<span class="umgmt-self-note">Your account</span>' : `
           <select class="field-select umgmt-role-select" data-action="change-user-role" data-user-id="${u.id}">
             <option value="admin" ${isAdm ? 'selected' : ''}>Admin</option>
@@ -1510,10 +1558,19 @@ export function renderUserMgmtContent() {
         </div>
       </div>
       <div class="field-group">
+        <label class="field-label" for="newUserDisplay">Display name <span class="field-opt">optional</span></label>
+        <input class="field-input" id="newUserDisplay" type="text" placeholder="e.g. Ledjan Bajrami" maxlength="60" />
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="newUserTeam">Team <span class="field-opt">used by Testing Manager</span></label>
+        <input class="field-input" id="newUserTeam" type="text" placeholder="e.g. AI" maxlength="60" list="umTeamList" />
+        <datalist id="umTeamList">${[...new Set(users.map(u => u.team).filter(Boolean))].sort().map(t => `<option value="${esc(t)}"></option>`).join('')}</datalist>
+      </div>
+      <div class="field-group">
         <label class="field-label">Role</label>
         <select class="field-select" id="newUserRole">
-          <option value="user">User — can view and update device status</option>
-          <option value="admin">Admin — full access including layout and users</option>
+          <option value="user">User — updates devices, adds own work items</option>
+          <option value="admin">Admin — full access in both tools, including users</option>
         </select>
       </div>
       <div class="auth-error-banner" id="addUserError" style="display:none;"></div>
@@ -1525,8 +1582,22 @@ export function renderUserMgmtContent() {
 export function render() {
   const app = document.getElementById('app');
   if (!app) return;
-  app.innerHTML = renderHeader() + (state.currentRoom ? renderRoom(state.currentRoom) : renderCorridor());
+  const view = DOC_TITLES[state.app] ? state.app : 'rooms';
+  document.title = DOC_TITLES[view];
+  document.body.dataset.app = view;
   document.body.classList.toggle('viewer', !isAdminSession());
+  if (view === 'home') {
+    app.innerHTML = `<div class="tm-page home">${renderHeader()}${renderHome()}</div>`;
+    activePanelDeviceId = null;
+    return;
+  }
+  if (view === 'testing') {
+    // Testing Manager keeps the old app's own look, header included.
+    app.innerHTML = renderTestingView();
+    activePanelDeviceId = null;
+    return;
+  }
+  app.innerHTML = renderHeader() + (state.currentRoom ? renderRoom(state.currentRoom) : renderCorridor());
   if (state.currentRoom) {
     setTimeout(initDrag, 40);
     setTimeout(updateSelectedDeviceVisual, 50);

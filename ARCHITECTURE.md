@@ -465,3 +465,15 @@ would need rethinking if this ever handled anything actually sensitive or advers
     it grows on both sides); height → `floor.rowHeight` (straight view, min room-card
     height). It also shows the hallway-width
     handle (`floor.corridorWidth`) in the same mode.
+
+## Testing Manager (added Dec 2026)
+
+The old standalone Testing Manager (Python + MongoDB on Emergent) now lives inside this app, with the same login.
+
+- **Chooser.** After sign in, `state.app` is `'home'` and a chooser shows Room Monitor or Testing Manager. The header has a switch; the title goes back to the chooser. `state.app` is never saved, so the chooser shows each time the app opens. Back from a tool goes to the chooser.
+- **Accounts.** Same users as Room Monitor, one role for both tools. Two optional profile fields: `displayName` (shown in lists) and `team` (Generate List groups people by team). Admins set them in Testing Manager's Users tab or Room Monitor's Users screen (both open the same dialog, `openUserDialog()` in `testing.js`).
+- **Files.** `testing.js` (screens, live data, writes), `assign.js` (Generate List + Force Assign, a line-for-line port of the old backend), `testing.css`.
+- **Data** under `/testing`, apart from `/state`. Field names in work items and assignments keep the old snake_case. Work items are stored per user per day (`testing/workItems/{date}/{uid}/{id}`), `{date}` = today in Kosovo time. See the header of `testing.js` for the full shape.
+- **Rules.** Everyone signed in reads microservices and environments. Users read and write only their own work items and can't set `assigned_environment`. Teams, assignments and everyone's work items are admin only. Tested with the emulator: `tools/rules.test.mjs` (20 checks).
+- **Checks for the Generate logic.** `node tools/check_golden.mjs` (answers recorded from the old Python on random days) and `node tools/check_live.mjs tools/live_2026-12-02.json` (a real day, anonymized). Before shipping it was run against the old Python on 3,000 random days with 0 differences.
+- **Not carried over.** Google sign-in and the Pending tab (admins create accounts). The Teams tab and the Cross-Team switch are kept as in the old app: saved and shown, but not used by Generate List (they weren't in the old app either).
