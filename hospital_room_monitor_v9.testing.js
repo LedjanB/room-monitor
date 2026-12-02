@@ -350,7 +350,7 @@ function matches(q, ...fields) {
 function cardUsers() {
   return card({
     title: 'User Management',
-    actions: `<button type="button" class="tm-btn outline" data-action="tm-import-old">Import from old Testing Manager</button>${addBtn('tm-add-user', 'Add User')}`,
+    actions: `<button type="button" class="tm-btn outline" data-action="tm-teams-bulk">Link Teams tags</button><button type="button" class="tm-btn outline" data-action="tm-import-old">Import from old Testing Manager</button>${addBtn('tm-add-user', 'Add User')}`,
     search: searchBox('users', 'Search users...'),
     list: listUsers,
   });
@@ -445,7 +445,121 @@ export function parseTeamsMention(html) {
   return name ? { id, name, others: new Set(all.map(m => m.id)).size - 1 } : null;
 }
 
+/** Every person in a pasted Teams message box: [{ id, name }], in order. */
+export function parseAllTeamsMentions(html) {
+  const re = /<mention\b[^>]*\bmri="(8:orgid:[0-9a-f-]{36})"[^>]*>([\s\S]*?)<\/mention>/gi;
+  const byId = new Map();
+  for (const m of String(html || '').matchAll(re)) {
+    const id = m[1].toLowerCase();
+    const part = m[2].replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\u2060/g, '').trim();
+    if (!byId.has(id)) byId.set(id, []);
+    if (part) byId.get(id).push(part);
+  }
+  return [...byId].map(([id, parts]) => ({ id, name: parts.join(' ') })).filter(x => x.name);
+}
+
+const normName = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/** Best app user for a Teams name: full name, then first + last name, then the email. */
+function matchUser(teamsName, users) {
+  const n = normName(teamsName);
+  const toks = n.split(' ');
+  const firstLast = toks.length > 1 ? `${toks[0]} ${toks[toks.length - 1]}` : n;
+  const keyOf = u => normName(nameOf(u));
+  const mailOf = u => normName(String(u.username || '').split('@')[0]);
+  return users.find(u => keyOf(u) === n)
+    || users.find(u => { const k = keyOf(u).split(' '); return k.length > 1 && `${k[0]} ${k[k.length - 1]}` === firstLast; })
+    || users.find(u => mailOf(u) === n || mailOf(u) === firstLast)
+    || null;
+}
+
+function teamsBulkDialog() {
+  tm.dialog = { type: 'teamslink', rows: [] };
+  openDialog({
+    size: 'lg',
+    title: 'Link Teams tags',
+    body: `
+      <p class="tm-help">In Teams, open any message box and type @ and pick people, as many as you like (don’t send). Press Ctrl+A, then Ctrl+C. Click the box below and press Ctrl+V. You can paste more batches; they add up.</p>
+      <div class="tm-teams-paste" id="tmTeamsBulk" tabindex="0" role="textbox" aria-label="Paste Teams mentions here">Click here, then press Ctrl+V</div>
+      <div id="tmTeamsBulkList"></div>`,
+    submit: 'Save',
+    footer: true,
+    submitDisabled: true,
+  });
+}
+
+function teamsBulkListHTML() {
+  const rows = tm.dialog?.rows || [];
+  if (!rows.length) return '';
+  const users = getAuthUsers().slice().sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+  const matched = rows.filter(r => r.userId).length;
+  return `<p class="tm-help">${rows.length} found, ${matched} matched. Check the matches, fix any that are wrong, then Save.</p>
+    <div class="tm-table-wrap"><table class="tm-table">
+      <thead><tr><th>Teams name</th><th>User in the app</th></tr></thead>
+      <tbody>${rows.map((r, i) => `<tr>
+        <td class="nowrap"><span class="tm-tp-at">@${esc(r.name)}</span></td>
+        <td><select class="tm-input tm-select" data-tm-bulk="${i}">
+          <option value="">Skip</option>
+          ${users.map(u => `<option value="${esc(u.id)}" ${u.id === r.userId ? 'selected' : ''}>${esc(nameOf(u))}${u.teamsId ? (u.teamsId === r.id ? ' (already linked)' : ' (linked to someone else)') : ''}</option>`).join('')}
+        </select></td></tr>`).join('')}</tbody>
+    </table></div>`;
+}
+
+function onTeamsBulkPaste(html) {
+  const found = parseAllTeamsMentions(html);
+  if (!found.length) {
+    dialogError(/data-mention-type="person"/.test(html || '')
+      ? 'That was copied from a sent message, which has no tag info. Copy from the message box before sending.'
+      : 'No @mentions found. In Teams, type @ and pick people in a message box, then Ctrl+A, Ctrl+C.');
+    return;
+  }
+  const err = document.getElementById('tmDialogError');
+  if (err) err.hidden = true;
+  const users = getAuthUsers();
+  const rows = tm.dialog.rows;
+  for (const f of found) {
+    if (rows.some(r => r.id === f.id)) continue;
+    const linked = users.find(u => u.teamsId === f.id);
+    rows.push({ id: f.id, name: f.name, userId: (linked || matchUser(f.name, users))?.id || '' });
+  }
+  document.getElementById('tmTeamsBulkList').innerHTML = teamsBulkListHTML();
+  const btn = document.getElementById('tmSubmit');
+  if (btn) btn.disabled = !rows.some(r => r.userId);
+  toast(`${found.length} people pasted`, 'info');
+}
+
+async function saveTeamsBulk() {
+  const rows = (tm.dialog?.rows || []).filter(r => r.userId);
+  const seen = new Map();
+  for (const r of rows) {
+    if (seen.has(r.userId)) { dialogError(`Two Teams names point to the same user: @${seen.get(r.userId)} and @${r.name}.`); return; }
+    seen.set(r.userId, r.name);
+  }
+  const res = await busyDialog(async () => {
+    let n = 0;
+    for (const r of rows) {
+      const u = getAuthUsers().find(x => x.id === r.userId);
+      if (!u || (u.teamsId === r.id && u.teamsName === r.name)) continue;
+      const out = await updateUserProfile(r.userId, { teamsId: r.id, teamsName: r.name });
+      if (!out.ok) return out;
+      n++;
+    }
+    return { ok: true, n };
+  });
+  if (!res.ok) { dialogError(res.error); return; }
+  closeDialog();
+  toast(res.n ? `${res.n} Teams ${res.n === 1 ? 'tag' : 'tags'} linked` : 'Nothing changed');
+  deps.refreshUserMgmt();
+  changed();
+}
+
 function onPaste(event) {
+  const bulk = event.target?.closest?.('#tmTeamsBulk');
+  if (bulk && tm.dialog?.type === 'teamslink') {
+    event.preventDefault();
+    onTeamsBulkPaste(event.clipboardData?.getData('text/html'));
+    return;
+  }
   const box = event.target?.closest?.('#tmTeamsPaste');
   if (!box || tm.dialog?.type !== 'user') return;
   event.preventDefault();
@@ -1672,6 +1786,7 @@ function submitDialog() {
   if (t === 'force') return saveForce();
   if (t === 'teams') return saveTeamsSettings();
   if (t === 'import') return runImport();
+  if (t === 'teamslink') return saveTeamsBulk();
   if (t === 'post-teams') return postToTeams();
   closeDialog();
 }
@@ -1730,6 +1845,7 @@ function onClick(event) {
         case 'tm-post-teams': postTeamsDialog(); break;
         case 'tm-teams-settings': teamsSettingsDialog(); break;
         case 'tm-import-old': importDialog(); break;
+        case 'tm-teams-bulk': teamsBulkDialog(); break;
         case 'tm-teams-unlink':
           if (tm.dialog?.type === 'user') { tm.dialog.teams = null; document.getElementById('tmTeamsLink').innerHTML = teamsLinkHTML(); }
           break;
@@ -1780,6 +1896,13 @@ function onChange(event) {
     const n = document.querySelectorAll('[data-tm-ms]:checked').length;
     const c = document.getElementById('tmMsCount');
     if (c) c.textContent = `${n} selected`;
+    return;
+  }
+  if (t.dataset?.tmBulk !== undefined && tm.dialog?.type === 'teamslink') {
+    const r = tm.dialog.rows[Number(t.dataset.tmBulk)];
+    if (r) r.userId = t.value;
+    const btn = document.getElementById('tmSubmit');
+    if (btn) btn.disabled = !tm.dialog.rows.some(x => x.userId);
     return;
   }
   if (t.id === 'tmImportFile' && tm.dialog?.type === 'import') { if (t.files?.length) readImportFile(t); return; }
