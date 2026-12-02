@@ -52,6 +52,26 @@ function cmpStr(a, b) {
  */
 export function generateAssignments(workItems, environments, microservices, opts = {}) {
   if (!workItems.length) return [];
+  if (opts.legacy) return generateOnce(workItems, environments, microservices, opts);
+  // With the old "any one person allows a temp branch" rule, who fits where
+  // can depend on who was placed first. Re-run with the result as the
+  // starting point until nothing moves, so a refresh never changes the list.
+  let items = workItems, rows = null;
+  for (let pass = 0; pass < 8; pass++) {
+    rows = generateOnce(items, environments, microservices, opts);
+    const up = workItemEnvUpdates(rows, items, opts);
+    let moved = false;
+    items = items.map(i => {
+      const env = up.get(i.id) ?? null;
+      if (env !== (i.assigned_environment ?? null)) moved = true;
+      return { ...i, assigned_environment: env };
+    });
+    if (!moved && pass > 0) break;
+  }
+  return rows;
+}
+
+function generateOnce(workItems, environments, microservices, opts = {}) {
   if (opts.random) {
     // Teams don't matter in random mode: everyone counts as one team, so
     // two people who both allow temp branches can share an env whatever
@@ -186,10 +206,8 @@ function generateCore(workItems, environments, microservices, opts = {}) {
         }
       }
     }
-    // The old app allowed a temp branch if ANY clashing person allowed it,
-    // even when another clashing person had said no. Now everyone who
-    // shares a microservice must allow it (unless legacy).
-    if (!legacy && blockedTemp) canResolveWithSameTeamTemp = false;
+    // Like the old app: a temp branch is allowed if this item and ANY one
+    // clashing person allow it (blockedTemp kept for reference only).
     return { hasConflict, hasDifferentTeamConflict, canResolveWithSameTeamTemp, conflictList };
   }
 
@@ -378,16 +396,20 @@ function generateCore(workItems, environments, microservices, opts = {}) {
 
       // Only the same team in the parent.
       if (!keeping && parentExisting.length && parentExisting.some(e => e.team_name !== item.team_name)) return false;
-      let canTempInParent = true;
+      // Same rule as checkConflicts: temp branch OK if this item and ANY
+      // one clashing person allow it (like the old app); never cross-team.
+      let crossTeamBe = false, anyTempOk = false;
       const beConflicts = [];
       for (const existing of parentExisting) {
         const existingMs = new Set(selectedIds(existing.microservices));
         const commonBe = backendMsIds.filter(id => existingMs.has(id));
         if (commonBe.length) {
           beConflicts.push(...commonBe.map(msName));
-          if (!(canTemp(item) && canTemp(existing)) || existing.team_name !== item.team_name) canTempInParent = false;
+          if (existing.team_name !== item.team_name) crossTeamBe = true;
+          else if (canTemp(item) && canTemp(existing)) anyTempOk = true;
         }
       }
+      const canTempInParent = !crossTeamBe && anyTempOk;
       // The old app never skipped here (its be_conflict_in_parent flag was
       // never set), so two people could share a backend service without a
       // temp branch. Fixed unless legacy.
