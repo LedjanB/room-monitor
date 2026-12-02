@@ -406,3 +406,4 @@ body #confirmModal .btn-primary.danger{background:#dc2626;}
 :root[data-theme="dark"] .tm-teams-paste:focus{background:rgba(30,58,138,.3);}
 .tm-teams-linked{display:flex;align-items:center;gap:10px;border:1px solid var(--tm-border,#e5e5e5);border-radius:8px;padding:8px 12px;}
 .tm-teams-linked .tm-btn{margin-left:auto;}
+.tm-import-info{margin-top:12px;font-size:14px;}

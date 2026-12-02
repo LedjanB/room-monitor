@@ -350,7 +350,7 @@ function matches(q, ...fields) {
 function cardUsers() {
   return card({
     title: 'User Management',
-    actions: addBtn('tm-add-user', 'Add User'),
+    actions: `<button type="button" class="tm-btn outline" data-action="tm-import-old">Import from old Testing Manager</button>${addBtn('tm-add-user', 'Add User')}`,
     search: searchBox('users', 'Search users...'),
     list: listUsers,
   });
@@ -462,6 +462,141 @@ function onPaste(event) {
   if (err) err.hidden = true;
   document.getElementById('tmTeamsLink').innerHTML = teamsLinkHTML();
   if (found.others) toast(`More than one person was copied; linked ${found.name}.`, 'info');
+}
+
+// ── One-time import from the old Testing Manager ──────────────────
+// Reads the export file made from the old app, then: adds microservices,
+// environments, users (random passwords made here, in the browser) and
+// team setups. Anything that already exists (same name / username) is
+// skipped, so running it twice is safe. Ends by downloading the logins.
+
+function importDialog() {
+  tm.dialog = { type: 'import', data: null, done: false };
+  openDialog({
+    size: 'lg',
+    title: 'Import from old Testing Manager',
+    body: `
+      <p class="tm-help">Pick the <b>tm-export.json</b> file exported from the old Testing Manager. Nothing is changed until you click Import.</p>
+      <input class="tm-input" type="file" id="tmImportFile" accept=".json,application/json" />
+      <div id="tmImportInfo" class="tm-import-info"></div>`,
+    submit: 'Import',
+    footer: true,
+    submitDisabled: true,
+  });
+}
+
+function importPlan(d) {
+  const users = getAuthUsers();
+  const haveUser = new Set(users.map(u => u.username.toLowerCase()));
+  const haveMs = new Set(tm.ms.map(m => m.name.toLowerCase()));
+  const haveEnv = new Set(tm.envs.map(e => e.name.toLowerCase()));
+  const haveTeam = new Set(tm.teamConfigs.map(c => c.team_name.toLowerCase()));
+  return {
+    ms: (d.microservices || []).filter(n => !haveMs.has(String(n).toLowerCase())),
+    envs: (d.environments || []).filter(e => !haveEnv.has(String(e.name).toLowerCase())),
+    users: (d.users || []).filter(u => u.email && !haveUser.has(u.email.toLowerCase())),
+    skipUsers: (d.users || []).filter(u => u.email && haveUser.has(u.email.toLowerCase())).length,
+    teams: (d.teams || []).filter(t => !haveTeam.has(String(t.team_name).toLowerCase())),
+  };
+}
+
+async function readImportFile(input) {
+  const info = document.getElementById('tmImportInfo');
+  const btn = document.getElementById('tmSubmit');
+  try {
+    const d = JSON.parse(await input.files[0].text());
+    if (d.source !== 'old-testing-manager') throw new Error('not an export file');
+    const p = importPlan(d);
+    tm.dialog.data = d;
+    info.innerHTML = `<ul class="tm-tp-list">
+      <li>${p.ms.length} microservices to add</li>
+      <li>${p.envs.length} environments to add (in this order: ${esc(p.envs.map(e => e.name).join(', ') || '-')})</li>
+      <li>${p.users.length} users to create${p.skipUsers ? ` (${p.skipUsers} already exist, skipped)` : ''}</li>
+      <li>${p.teams.length} team setups to add</li></ul>
+      <p class="tm-help">Each new user gets a random password. When it’s done, a file with all logins downloads to this computer. Keep it private.</p>`;
+    btn.disabled = !(p.ms.length || p.envs.length || p.users.length || p.teams.length);
+  } catch (e) {
+    tm.dialog.data = null;
+    btn.disabled = true;
+    info.innerHTML = '<p class="tm-dlg-error">That file isn’t a Testing Manager export.</p>';
+  }
+}
+
+function randomPassword() {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  const bytes = crypto.getRandomValues(new Uint32Array(12));
+  return [...bytes].map(b => abc[b % abc.length]).join('');
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function runImport() {
+  const d = tm.dialog?.data;
+  if (!d) return;
+  if (tm.dialog.done) { closeDialog(); return; }
+  const p = importPlan(d);
+  const btn = document.getElementById('tmSubmit');
+  const info = document.getElementById('tmImportInfo');
+  const say = t => { info.innerHTML = `<p class="tm-help">${esc(t)}</p>`; };
+  btn.disabled = true;
+  try {
+    // 1. microservices + environments
+    const now = new Date(serverNow()).toISOString();
+    const updates = {};
+    let mo = nextOrder(tm.ms);
+    p.ms.forEach(name => { const id = newId('ms'); updates[`microservices/${id}`] = { id, name: clean(name), order: mo++, created_at: now }; });
+    let eo = nextOrder(tm.envs);
+    p.envs.forEach(e => { const id = newId('env'); updates[`environments/${id}`] = { id, name: clean(e.name), is_second: !!e.is_second, order: eo++, created_at: now }; });
+    if (Object.keys(updates).length) { say('Adding microservices and environments...'); await update(ref(db, 'testing'), updates); }
+
+    // 2. users
+    const logins = [];
+    const failed = [];
+    for (let i = 0; i < p.users.length; i++) {
+      const u = p.users[i];
+      say(`Creating users... ${i + 1} / ${p.users.length}`);
+      const password = randomPassword();
+      const res = await createUser(u.email.toLowerCase(), password, u.role === 'admin' ? 'admin' : 'user', { displayName: u.displayName, team: u.team });
+      if (res.ok) logins.push([u.displayName, u.email.toLowerCase(), password, u.role === 'admin' ? 'admin' : 'user']);
+      else failed.push(`${u.email}: ${res.error}`);
+      await sleep(350); // stay well under Firebase's sign-up rate limit
+    }
+
+    // 3. team setups, linked to the (new) accounts by email
+    const byName = new Map(getAuthUsers().map(x => [x.username.toLowerCase(), x.id]));
+    const tUpdates = {};
+    p.teams.forEach((t, k) => {
+      const id = newId('team');
+      const allowed = [...new Set((t.emails || []).map(e => byName.get(String(e).toLowerCase())).filter(Boolean))];
+      tUpdates[`teamConfigs/${id}`] = { id, team_name: clean(t.team_name), allowed_users: allowed, created_at: new Date(serverNow() + k).toISOString() };
+    });
+    if (Object.keys(tUpdates).length) { say('Adding team setups...'); await update(ref(db, 'testing'), tUpdates); }
+
+    // 4. the logins file
+    if (logins.length) {
+      const q = v => `"${String(v).replace(/"/g, '""')}"`;
+      const csv = 'Name,Username,Password,Role\r\n' + logins.map(r => r.map(q).join(',')).join('\r\n') + '\r\n';
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+      a.download = `room-monitor-logins-${tm.date}.csv`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    }
+    tm.dialog.done = true;
+    info.innerHTML = `<ul class="tm-tp-list">
+      <li>${p.ms.length} microservices and ${p.envs.length} environments added</li>
+      <li>${logins.length} users created${logins.length ? ' (logins file downloaded)' : ''}</li>
+      <li>${p.teams.length} team setups added</li></ul>
+      ${failed.length ? `<p class="tm-dlg-error">Not created:<br>${failed.map(esc).join('<br>')}</p>` : ''}`;
+    btn.textContent = 'Close';
+    btn.disabled = false;
+    deps.refreshUserMgmt();
+    changed();
+  } catch (e) {
+    console.warn('Import failed', e);
+    dialogError('The import stopped (connection?). Running it again continues where it stopped.');
+    btn.disabled = false;
+  }
 }
 
 async function saveUser() {
@@ -1536,6 +1671,7 @@ function submitDialog() {
   if (t === 'item') return saveItem();
   if (t === 'force') return saveForce();
   if (t === 'teams') return saveTeamsSettings();
+  if (t === 'import') return runImport();
   if (t === 'post-teams') return postToTeams();
   closeDialog();
 }
@@ -1593,6 +1729,7 @@ function onClick(event) {
         case 'tm-share': share(); break;
         case 'tm-post-teams': postTeamsDialog(); break;
         case 'tm-teams-settings': teamsSettingsDialog(); break;
+        case 'tm-import-old': importDialog(); break;
         case 'tm-teams-unlink':
           if (tm.dialog?.type === 'user') { tm.dialog.teams = null; document.getElementById('tmTeamsLink').innerHTML = teamsLinkHTML(); }
           break;
@@ -1645,6 +1782,7 @@ function onChange(event) {
     if (c) c.textContent = `${n} selected`;
     return;
   }
+  if (t.id === 'tmImportFile' && tm.dialog?.type === 'import') { if (t.files?.length) readImportFile(t); return; }
   if (t.id === 'tmForceEnv') {
     const btn = document.getElementById('tmSubmit');
     if (btn) btn.disabled = !t.value;

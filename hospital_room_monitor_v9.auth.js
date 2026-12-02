@@ -54,6 +54,9 @@ function notifyUsersList() {
 }
 
 function usernameToEmail(username) {
+  // A username that is already an email (name.surname@company) is used as is.
+  const raw = (username || '').trim().toLowerCase();
+  if (/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(raw)) return raw;
   const local = (username || '').trim().toLowerCase().replace(/[^a-z0-9._-]/g, '') || 'user';
   return `${local}@${EMAIL_DOMAIN}`;
 }
@@ -217,7 +220,7 @@ export async function createUser(username, password, role, extra = {}) {
   if (extra.teamsId && !cleanTeams(extra.teamsId, extra.teamsName)) return { ok: false, error: 'That Teams mention could not be read. Paste it again.' };
   if (!name)            return { ok: false, error: 'Username is required.' };
   if (name.length < 2)  return { ok: false, error: 'Username must be at least 2 characters.' };
-  if (name.length > 40) return { ok: false, error: 'Username must be 40 characters or less.' };
+  if (name.length > 60) return { ok: false, error: 'Username must be 60 characters or less.' };
   if (!password || password.length < 6)
     return { ok: false, error: 'Password must be at least 6 characters.' };
   if (!['admin', 'user'].includes(role))
