@@ -5,7 +5,7 @@ import {
   nameOf,
 } from './hospital_room_monitor_v9.auth.js';
 import { renderTestingView } from './hospital_room_monitor_v9.testing.js';
-import { shellHeaderHTML, SHELL_ICONS } from './hospital_room_monitor_v9.shell.js';
+import { shellHeaderHTML } from './hospital_room_monitor_v9.shell.js';
 import {
   state,
   floors,
