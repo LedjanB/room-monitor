@@ -317,7 +317,7 @@ const DOC_TITLES = { home: 'Hellocare', rooms: 'Hellocare Room Monitor', testing
 
 function toolSwitchHTML() {
   const tool = (id, label, short) => `<button type="button" class="hdr-tool${state.app === id ? ' active' : ''}" data-action="open-tool" data-tool="${id}" aria-pressed="${state.app === id}"><span class="hdr-tool-long">${label}</span><span class="hdr-tool-short">${short}</span></button>`;
-  return `<div class="hdr-tools" role="group" aria-label="Switch tool">${tool('rooms', 'Room Monitor', 'Rooms')}${tool('testing', 'Testing Manager', 'Testing')}</div>`;
+  return `<div class="hdr-tools" role="group" aria-label="Switch tool">${tool('testing', 'Testing Manager', 'Testing')}${tool('rooms', 'Room Monitor', 'Rooms')}</div>`;
 }
 
 export function renderHeader() {
@@ -376,17 +376,17 @@ export function renderHome() {
       <p class="home-sub">What do you want to open?</p>
     </div>
     <div class="home-cards">
-      <button type="button" class="home-card" data-action="open-tool" data-tool="rooms">
-        <span class="home-icon rooms">${HOME_ICON_ROOMS}</span>
-        <span class="home-card-title">Room Monitor</span>
-        <span class="home-card-text">Rooms, devices and who is using what right now.</span>
-        <span class="home-card-go">Open Room Monitor →</span>
-      </button>
       <button type="button" class="home-card" data-action="open-tool" data-tool="testing">
         <span class="home-icon testing">${HOME_ICON_TESTING}</span>
         <span class="home-card-title">Testing Manager</span>
         <span class="home-card-text">Today's work items and which test environment each one gets.</span>
         <span class="home-card-go">Open Testing Manager →</span>
+      </button>
+      <button type="button" class="home-card" data-action="open-tool" data-tool="rooms">
+        <span class="home-icon rooms">${HOME_ICON_ROOMS}</span>
+        <span class="home-card-title">Room Monitor</span>
+        <span class="home-card-text">Rooms, devices and who is using what right now.</span>
+        <span class="home-card-go">Open Room Monitor →</span>
       </button>
     </div>
     <p class="home-hint">You can switch any time with the buttons at the top.</p>
@@ -1596,7 +1596,8 @@ export function render() {
     return;
   }
   if (view === 'testing') {
-    app.innerHTML = renderHeader() + renderTestingView();
+    // Testing Manager keeps the old app's own look, header included.
+    app.innerHTML = renderTestingView();
     activePanelDeviceId = null;
     return;
   }

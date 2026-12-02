@@ -2314,6 +2314,11 @@ export function initApp() {
     render,
     showToast,
     openConfirm,
+    toggleTheme() {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      setThemePref(dark ? 'light' : 'dark');
+      render();
+    },
     refreshUserMgmt() {
       const modal = document.getElementById('userMgmtModal');
       const body = document.getElementById('userMgmtBody');

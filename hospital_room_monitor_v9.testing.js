@@ -248,18 +248,30 @@ export function renderTestingView() {
   ensureSync();
   const s = getAuthSession();
   const admin = isAdminSession();
-  const head = `
-    <div class="tm-top">
-      <div>
-        <h1 class="tm-title">${admin ? 'Admin Dashboard' : 'User Dashboard'}</h1>
-        <p class="tm-sub">Welcome, ${esc(nameOf(s))}${!admin && s?.team ? ` - ${esc(s.team)}` : ''}</p>
+  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+  const tool = (id, label) => `<button type="button" class="tm-tool${state.app === id ? ' active' : ''}" data-action="open-tool" data-tool="${id}" aria-pressed="${state.app === id}">${label}</button>`;
+  const header = `
+  <header class="tm-hdr">
+    <div class="tm-container tm-hdr-in">
+      <div class="tm-brand">
+        <button type="button" class="tm-logo-btn" data-action="open-tool" data-tool="home" title="Choose a tool" aria-label="Home: choose a tool"><img src="hellocare-logo.png" alt="HelloCare" class="tm-logo" /></button>
+        <div class="tm-brand-text">
+          <h1 class="tm-title">${admin ? 'Admin Dashboard' : 'User Dashboard'}</h1>
+          <p class="tm-welcome">Welcome, ${esc(nameOf(s))}${!admin && s?.team ? ` - ${esc(s.team)}` : ''}</p>
+        </div>
       </div>
-    </div>`;
+      <div class="tm-hdr-right">
+        <div class="tm-tools" role="group" aria-label="Switch tool">${tool('testing', 'Testing Manager')}${tool('rooms', 'Room Monitor')}</div>
+        <button type="button" class="tm-btn outline icon" data-action="tm-theme" title="Toggle theme" aria-label="Toggle theme">${dark ? I.moon : I.sun}</button>
+        <button type="button" class="tm-btn outline tm-logout" data-action="do-logout">Logout</button>
+      </div>
+    </div>
+  </header>`;
   if (!admin) {
     const noTeam = !s?.team
       ? `<div class="tm-banner">Your account has no team yet. Ask an admin to set it, because Generate List groups people by team.</div>`
       : '';
-    return `<main class="tm-wrap">${head}${noTeam}${cardWorkItems(false)}</main>`;
+    return `<div class="tm-page user">${header}<main class="tm-container tm-main">${noTeam}${cardWorkItems(false)}</main></div>`;
   }
   const tabs = `<nav class="tm-tabs" role="tablist" aria-label="Testing Manager sections">${TABS.map(([id, label]) => `
     <button type="button" role="tab" class="tm-tab${tm.tab === id ? ' active' : ''}" aria-selected="${tm.tab === id}" data-action="tm-tab" data-tab="${id}">${label}</button>`).join('')}
@@ -268,12 +280,12 @@ export function renderTestingView() {
     users: cardUsers, microservices: cardMicroservices, environments: cardEnvironments,
     teams: cardTeams, workitems: () => cardWorkItems(true), assignments: cardAssignments,
   }[tm.tab]();
-  return `<main class="tm-wrap">${head}${tabs}${body}</main>`;
+  return `<div class="tm-page admin">${header}<main class="tm-container tm-main">${tabs}${body}</main></div>`;
 }
 
-function card({ title, sub = '', actions = '', search = '', list }) {
+function card({ title, sub = '', actions = '', search = '', list, tone = 'blue' }) {
   return `<section class="tm-card">
-    <header class="tm-card-hdr">
+    <header class="tm-card-hdr ${tone}">
       <div class="tm-card-head">
         <h2 class="tm-card-title">${title}</h2>
         ${sub ? `<p class="tm-card-sub">${sub}</p>` : ''}
@@ -288,18 +300,44 @@ function card({ title, sub = '', actions = '', search = '', list }) {
 }
 
 function searchBox(tab, placeholder) {
-  return `<input class="field-input tm-search" type="search" data-tm-search="${tab}" placeholder="${placeholder}" value="${esc(tm.search[tab])}" aria-label="${placeholder}" />`;
+  return `<input class="tm-input tm-search" type="search" data-tm-search="${tab}" placeholder="${placeholder}" value="${esc(tm.search[tab])}" aria-label="${placeholder}" />`;
 }
 
-const PLUS = '<svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M7 2v10M2 7h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
-const PENCIL = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M11 2.5l2.5 2.5L5.5 13H3v-2.5L11 2.5z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
-const TRASH = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON = (d, size = 16) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const I = {
+  plus: ICON('<path d="M5 12h14"/><path d="M12 5v14"/>'),
+  pencil: ICON('<path d="M21.17 6.81a1 1 0 0 0-3.98-3.98L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/>'),
+  trash: ICON('<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>'),
+  refresh: ICON('<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>'),
+  share: ICON('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/>'),
+  sparkles: ICON('<path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.13-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.13a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.13 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.13a.5.5 0 0 1-.96 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/>'),
+  sparklesBig: ICON('<path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.13-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.13a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.13 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.13a.5.5 0 0 1-.96 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/>', 64),
+  alert: ICON('<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>'),
+  alertBig: ICON('<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>', 20),
+  message: ICON('<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>', 12),
+  sun: ICON('<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>'),
+  moon: ICON('<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>'),
+  x: ICON('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
+};
 
 function iconBtns(editAction, deleteAction, id, label) {
   return `<span class="tm-row-btns">
-    <button type="button" class="tm-icon-btn" data-action="${editAction}" data-id="${esc(id)}" title="Edit ${esc(label)}" aria-label="Edit ${esc(label)}">${PENCIL}</button>
-    <button type="button" class="tm-icon-btn danger" data-action="${deleteAction}" data-id="${esc(id)}" title="Delete ${esc(label)}" aria-label="Delete ${esc(label)}">${TRASH}</button>
+    <button type="button" class="tm-btn ghost sm" data-action="${editAction}" data-id="${esc(id)}" title="Edit ${esc(label)}" aria-label="Edit ${esc(label)}">${I.pencil}</button>
+    <button type="button" class="tm-btn ghost sm danger" data-action="${deleteAction}" data-id="${esc(id)}" title="Delete ${esc(label)}" aria-label="Delete ${esc(label)}">${I.trash}</button>
   </span>`;
+}
+
+function addBtn(action, label, tone = 'grad-blue') {
+  return `<button type="button" class="tm-btn ${tone}" data-action="${action}">${I.plus}${label}</button>`;
+}
+
+function pasteField(id, label, placeholder, value) {
+  return `<div class="tm-field">
+    <label class="tm-label" for="${id}">${label}</label>
+    <input class="tm-input" id="${id}" maxlength="80" placeholder="${placeholder}" value="${esc(value)}" />
+    <textarea class="tm-input tm-textarea" id="${id}List" rows="6" placeholder="One per line" hidden></textarea>
+    <button type="button" class="tm-link" data-action="tm-paste-list" data-for="${id}">Add several at once (paste a list)</button>
+  </div>`;
 }
 
 function loading() {
@@ -316,8 +354,7 @@ function matches(q, ...fields) {
 function cardUsers() {
   return card({
     title: 'User Management',
-    sub: 'Same accounts as Room Monitor. Team decides who shares a test environment.',
-    actions: `<button type="button" class="btn-primary tm-add" data-action="tm-add-user">${PLUS}Add User</button>`,
+    actions: addBtn('tm-add-user', 'Add User'),
     search: searchBox('users', 'Search users...'),
     list: listUsers,
   });
@@ -331,10 +368,10 @@ function listUsers() {
   return `<div class="tm-table-wrap"><table class="tm-table">
     <thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Team</th><th class="right">Actions</th></tr></thead>
     <tbody>${rows.map(u => `<tr>
-      <td class="strong">${esc(nameOf(u))}${me && me.id === u.id ? ' <span class="umgmt-you">you</span>' : ''}</td>
-      <td class="muted">${esc(u.username)}</td>
-      <td><span class="tm-chip ${u.role === 'admin' ? 'purple' : 'blue'}">${u.role === 'admin' ? 'Admin' : 'User'}</span></td>
-      <td>${u.team ? esc(u.team) : '<span class="tm-none">No team</span>'}</td>
+      <td class="nowrap">${esc(nameOf(u))}${me && me.id === u.id ? ' <span class="tm-you">you</span>' : ''}</td>
+      <td>${esc(u.username)}</td>
+      <td><span class="tm-chip pill ${u.role === 'admin' ? 'purple' : 'blue'}">${u.role === 'admin' ? 'Admin' : 'User'}</span></td>
+      <td>${u.team ? esc(u.team) : '<span class="tm-muted-xs">No team</span>'}</td>
       <td class="right">${iconBtns('tm-edit-user', 'tm-delete-user', u.id, nameOf(u))}</td>
     </tr>`).join('')}</tbody>
   </table></div>`;
@@ -347,42 +384,41 @@ function userDialog(userId) {
   const self = u && me && me.id === u.id;
   tm.dialog = { type: 'user', id: userId || null };
   openDialog({
-    title: u ? `Edit ${nameOf(u)}` : 'Add User',
+    size: 'md',
+    title: u ? 'Update Userin' : 'Add User New',
     body: `
-      <div class="field-group">
-        <label class="field-label" for="tmUserRole">Role</label>
-        <select class="field-select" id="tmUserRole" ${self ? 'disabled' : ''}>
+      <div class="tm-field">
+        <label class="tm-label" for="tmUserRole">Role</label>
+        <select class="tm-input tm-select" id="tmUserRole" ${self ? 'disabled' : ''}>
           <option value="admin" ${u?.role === 'admin' ? 'selected' : ''}>Admin</option>
           <option value="user" ${!u || u.role !== 'admin' ? 'selected' : ''}>User</option>
         </select>
-        ${self ? '<p class="tm-help">You can’t change your own role.</p>' : '<p class="tm-help">Admins have full access in both Room Monitor and Testing Manager.</p>'}
+        ${self ? '<p class="tm-help">You can’t change your own role.</p>' : ''}
       </div>
-      <div class="field-group">
-        <label class="field-label" for="tmUserDisplay">Display name <span class="field-opt">shown in lists</span></label>
-        <input class="field-input" id="tmUserDisplay" maxlength="60" placeholder="e.g. Ledjan Bajrami" value="${esc(u?.displayName || '')}" />
+      <div class="tm-field">
+        <label class="tm-label" for="tmUserDisplay">Name</label>
+        <input class="tm-input" id="tmUserDisplay" maxlength="60" placeholder="e.g. Ledjan Bajrami" value="${esc(u?.displayName || '')}" />
       </div>
-      <div class="field-group">
-        <label class="field-label" for="tmUserName">Username <span class="field-opt">used to sign in</span></label>
+      <div class="tm-field">
+        <label class="tm-label" for="tmUserName">Username</label>
         ${u
-          ? `<input class="field-input" id="tmUserName" value="${esc(u.username)}" disabled />`
-          : `<input class="field-input" id="tmUserName" maxlength="40" autocomplete="off" placeholder="e.g. ledjanbajrami" />`}
+          ? `<input class="tm-input" id="tmUserName" value="${esc(u.username)}" disabled />`
+          : `<input class="tm-input" id="tmUserName" maxlength="40" autocomplete="off" placeholder="Used to sign in" />`}
       </div>
-      ${u ? '<p class="tm-help">Usernames and passwords can’t be changed here. To reset a password, delete the user and add them again.</p>' : `
-      <div class="field-group">
-        <label class="field-label" for="tmUserPass">Password</label>
-        <div class="pw-wrap">
-          <input class="field-input" id="tmUserPass" type="password" autocomplete="new-password" placeholder="Minimum 6 characters" />
-          <button class="pw-toggle" type="button" tabindex="-1" data-action="toggle-password" data-target="tmUserPass">Show</button>
-        </div>
-      </div>`}
-      <div class="field-group">
-        <label class="field-label" for="tmUserTeam">Team Name</label>
-        <input class="field-input" id="tmUserTeam" maxlength="60" list="tmTeamList" placeholder="e.g. AI" value="${esc(u?.team || '')}" />
+      <div class="tm-field">
+        <label class="tm-label" for="tmUserPass">Password</label>
+        ${u
+          ? '<input class="tm-input" id="tmUserPass" type="password" placeholder="Can’t be changed here" disabled />'
+          : '<input class="tm-input" id="tmUserPass" type="password" autocomplete="new-password" placeholder="Minimum 6 characters" />'}
+      </div>
+      <div class="tm-field">
+        <label class="tm-label" for="tmUserTeam">Team Name</label>
+        <input class="tm-input" id="tmUserTeam" maxlength="60" list="tmTeamList" value="${esc(u?.team || '')}" />
         <datalist id="tmTeamList">${teamsList().map(t => `<option value="${esc(t)}"></option>`).join('')}</datalist>
       </div>`,
     submit: u ? 'Update' : 'Add',
   });
-  document.getElementById('tmUserDisplay')?.focus();
+  document.getElementById(self ? 'tmUserDisplay' : 'tmUserRole')?.focus();
 }
 
 async function saveUser() {
@@ -396,7 +432,7 @@ async function saveUser() {
     const res = await busyDialog(() => createUser(username, password, role, { displayName, team }));
     if (!res.ok) { dialogError(res.error); return; }
     closeDialog();
-    toast(`User "${res.user.username}" added.`);
+    toast('Useri created successfully!');
   } else {
     const u = getAuthUsers().find(x => x.id === id);
     if (!u) { dialogError('That user no longer exists.'); return; }
@@ -408,7 +444,7 @@ async function saveUser() {
     });
     if (!res.ok) { dialogError(res.error); return; }
     closeDialog();
-    toast('User updated successfully!');
+    toast('Useri updated successfully!');
   }
   deps.refreshUserMgmt();
   changed();
@@ -419,13 +455,13 @@ function deleteUser(id) {
   if (!u) return;
   deps.openConfirm({
     title: 'Delete User',
-    message: `Delete "${nameOf(u)}"? They won't be able to sign in to Room Monitor or Testing Manager anymore.`,
-    confirmText: 'Delete User',
+    message: `Are you sure you want to delete this user?\n\n${nameOf(u)} won't be able to sign in to Room Monitor or Testing Manager anymore.`,
+    confirmText: 'Delete',
     danger: true,
     onConfirm: async () => {
       const res = await removeUser(id);
       if (!res.ok) { toast(res.error, 'error'); return; }
-      toast('User deleted successfully!');
+      toast('Useri deleted successfully!');
       deps.refreshUserMgmt();
       changed();
     },
@@ -437,7 +473,7 @@ function deleteUser(id) {
 function cardMicroservices() {
   return card({
     title: 'Microservice Management',
-    actions: `<button type="button" class="btn-primary tm-add" data-action="tm-add-ms">${PLUS}Add Microservice</button>`,
+    actions: addBtn('tm-add-ms', 'Add Microservice'),
     search: searchBox('microservices', 'Search microservices...'),
     list: listMicroservices,
   });
@@ -445,16 +481,15 @@ function cardMicroservices() {
 
 function listMicroservices() {
   if (!tm.loaded.ms) return loading();
-  if (!tm.ms.length) return emptyState('No microservices yet.', 'tm-add-ms', 'Add microservices', 'Tip: you can paste a whole list at once, one per line.');
+  if (!tm.ms.length) return '<p class="tm-empty">No microservices yet. Click "Add Microservice". You can paste a whole list at once.</p>';
   const rows = tm.ms.filter(m => matches(tm.search.microservices, m.name));
   if (!rows.length) return '<p class="tm-empty">No microservices found.</p>';
-  return `<p class="tm-count">${tm.ms.length} microservices</p><div class="tm-grid">${rows.map(m => `
-    <div class="tm-tile"><span class="tm-tile-name">${esc(m.name)}</span>${iconBtns('tm-edit-ms', 'tm-delete-ms', m.id, m.name)}</div>`).join('')}</div>`;
+  return `<div class="tm-grid">${rows.map(m => `
+    <div class="tm-tile center"><span class="tm-tile-name">${esc(m.name)}</span>${iconBtns('tm-edit-ms', 'tm-delete-ms', m.id, m.name)}</div>`).join('')}</div>`;
 }
 
-function emptyState(text, action, label, tip = '') {
-  return `<div class="tm-empty-box"><p>${text}</p>${tip ? `<p class="tm-help">${tip}</p>` : ''}
-    <button type="button" class="btn-sm ghost" data-action="${action}">${label}</button></div>`;
+function emptyState(text) {
+  return `<p class="tm-empty">${text}</p>`;
 }
 
 function msDialog(id) {
@@ -462,20 +497,15 @@ function msDialog(id) {
   if (id && !m) { toast('That microservice no longer exists.', 'error'); return; }
   tm.dialog = { type: 'ms', id: id || null };
   openDialog({
-    title: m ? 'Update Microservice' : 'Add Microservice',
+    title: m ? 'Update Mikroservisin' : 'Add Microservice New',
     body: m ? `
-      <div class="field-group">
-        <label class="field-label" for="tmMsName">Microservice Name</label>
-        <input class="field-input" id="tmMsName" maxlength="80" value="${esc(m.name)}" />
-      </div>` : `
-      <div class="field-group">
-        <label class="field-label" for="tmMsNames">Microservice Name</label>
-        <textarea class="field-input tm-textarea" id="tmMsNames" rows="4" placeholder="e.g. Front, Backend, API Gateway&#10;One per line to add several at once"></textarea>
-        <p class="tm-help">One name per line adds several at once. Names that already exist are skipped.</p>
-      </div>`,
+      <div class="tm-field">
+        <label class="tm-label" for="tmMsName">Microservice Name</label>
+        <input class="tm-input" id="tmMsName" maxlength="80" placeholder="e.g. Front, Backend, API Gateway" value="${esc(m.name)}" />
+      </div>` : pasteField('tmMsName', 'Microservice Name', 'e.g. Front, Backend, API Gateway', ''),
     submit: m ? 'Update' : 'Add',
   });
-  document.getElementById(m ? 'tmMsName' : 'tmMsNames')?.focus();
+  document.getElementById('tmMsName')?.focus();
 }
 
 async function saveMs() {
@@ -486,9 +516,9 @@ async function saveMs() {
     if (!name) { dialogError('Name is required.'); return; }
     if (exists(name, id)) { dialogError(`"${name}" already exists.`); return; }
     if (!tm.ms.some(x => x.id === id)) { dialogError('That microservice no longer exists.'); return; }
-    await write({ [`microservices/${id}/name`]: name }, 'Microservice updated successfully!');
+    await write({ [`microservices/${id}/name`]: name }, 'Mikroservisi updated successfully!');
   } else {
-    const names = [...new Set(String(document.getElementById('tmMsNames')?.value || '').split(/\r?\n/).map(clean).filter(Boolean))];
+    const names = typedNames('tmMsName');
     if (!names.length) { dialogError('Name is required.'); return; }
     const fresh = names.filter(n => !exists(n));
     if (!fresh.length) { dialogError(names.length === 1 ? `"${names[0]}" already exists.` : 'All of these already exist.'); return; }
@@ -500,7 +530,7 @@ async function saveMs() {
       updates[`microservices/${mid}`] = { id: mid, name, order: order++, created_at: now };
     }
     const skipped = names.length - fresh.length;
-    await write(updates, fresh.length === 1 ? 'Microservice created successfully!'
+    await write(updates, fresh.length === 1 ? 'Mikroservisi created successfully!'
       : `${fresh.length} microservices added.${skipped ? ` ${skipped} already existed.` : ''}`);
   }
 }
@@ -510,11 +540,32 @@ function deleteMs(id) {
   if (!m) return;
   deps.openConfirm({
     title: 'Delete Microservice',
-    message: `Delete "${m.name}"?`,
+    message: `Are you sure you want to delete this mikroservis?\n\n${m.name}`,
     confirmText: 'Delete',
     danger: true,
-    onConfirm: () => write({ [`microservices/${id}`]: null }, 'Microservice deleted successfully!', false),
+    onConfirm: () => write({ [`microservices/${id}`]: null }, 'Mikroservisi deleted successfully!', false),
   });
+}
+
+/** Names typed in a dialog: the single input, or one per line when the
+ *  "paste a list" box is open. */
+function typedNames(id) {
+  const list = document.getElementById(id + 'List');
+  const raw = list && !list.hidden ? list.value : (document.getElementById(id)?.value || '');
+  return [...new Set(String(raw).split(/\r?\n/).map(clean).filter(Boolean))];
+}
+
+function openPasteList(forId) {
+  const input = document.getElementById(forId);
+  const list = document.getElementById(forId + 'List');
+  if (!input || !list) return;
+  list.value = input.value;
+  input.hidden = true;
+  list.hidden = false;
+  document.querySelector(`[data-action="tm-paste-list"][data-for="${forId}"]`)?.remove();
+  const help = document.getElementById('tmEnvHelp');
+  if (help) help.hidden = false;
+  list.focus();
 }
 
 // ── Environments ───────────────────────────────────────────────────
@@ -522,7 +573,7 @@ function deleteMs(id) {
 function cardEnvironments() {
   return card({
     title: 'Environment Management',
-    actions: `<button type="button" class="btn-primary tm-add" data-action="tm-add-env">${PLUS}Add Environment</button>`,
+    actions: addBtn('tm-add-env', 'Add Environment'),
     search: searchBox('environments', 'Search environments...'),
     list: listEnvironments,
   });
@@ -530,11 +581,11 @@ function cardEnvironments() {
 
 function listEnvironments() {
   if (!tm.loaded.envs) return loading();
-  if (!tm.envs.length) return emptyState('No environments yet.', 'tm-add-env', 'Add environments', 'Tip: you can paste a whole list at once, one per line. Names ending in -second become Second environments.');
+  if (!tm.envs.length) return '<p class="tm-empty">No environments yet. Click "Add Environment". You can paste a whole list at once.</p>';
   const rows = tm.envs.filter(e => matches(tm.search.environments, e.name));
   if (!rows.length) return '<p class="tm-empty">No environments found.</p>';
-  return `<p class="tm-count">${tm.envs.length} environments, in the order Generate List fills them</p><div class="tm-grid">${rows.map(e => `
-    <div class="tm-tile"><span class="tm-tile-name">${esc(e.name)}${e.is_second ? ' <span class="tm-chip purple">Second Env</span>' : ''}</span>${iconBtns('tm-edit-env', 'tm-delete-env', e.id, e.name)}</div>`).join('')}</div>`;
+  return `<div class="tm-grid">${rows.map(e => `
+    <div class="tm-tile"><div class="tm-tile-main"><h3 class="tm-tile-name lg">${esc(e.name)}</h3>${e.is_second ? '<span class="tm-chip pill amber">Second Env</span>' : ''}</div>${iconBtns('tm-edit-env', 'tm-delete-env', e.id, e.name)}</div>`).join('')}</div>`;
 }
 
 function envDialog(id) {
@@ -542,20 +593,18 @@ function envDialog(id) {
   if (id && !e) { toast('That environment no longer exists.', 'error'); return; }
   tm.dialog = { type: 'env', id: id || null };
   openDialog({
-    title: e ? 'Update Environment' : 'Add Environment',
+    title: e ? 'Update Mjedisin' : 'Add Environment New',
     body: `
-      <div class="field-group">
-        <label class="field-label" for="tmEnvName">Environment Name</label>
-        ${e
-          ? `<input class="field-input" id="tmEnvName" maxlength="80" value="${esc(e.name)}" />`
-          : `<textarea class="field-input tm-textarea" id="tmEnvName" rows="3" placeholder="e.g. QA, Nightly, UAT&#10;One per line to add several at once"></textarea>`}
-      </div>
+      ${e ? `<div class="tm-field">
+        <label class="tm-label" for="tmEnvName">Environment Name</label>
+        <input class="tm-input" id="tmEnvName" maxlength="80" placeholder="e.g. QA, Nightly, UAT" value="${esc(e.name)}" />
+      </div>` : pasteField('tmEnvName', 'Environment Name', 'e.g. QA, Nightly, UAT', '')}
       <label class="tm-switch">
         <input type="checkbox" id="tmEnvSecond" ${e?.is_second ? 'checked' : ''} />
         <span class="tm-switch-ui" aria-hidden="true"></span>
         <span>Second Environment (Front only)</span>
       </label>
-      <p class="tm-help">A Second environment is only for Front. Name it after its main one, like <b>QA-second</b> for QA, so Generate List can split Front and backend between them.${e ? '' : ' When adding several, names ending in -second are marked Second automatically.'}</p>`,
+      <p class="tm-help" id="tmEnvHelp" hidden>In a pasted list, names ending in -second are marked Second automatically.</p>`,
     submit: e ? 'Update' : 'Add',
   });
   document.getElementById('tmEnvName')?.focus();
@@ -570,10 +619,10 @@ async function saveEnv() {
     if (!name) { dialogError('Name is required.'); return; }
     if (exists(name, id)) { dialogError(`"${name}" already exists.`); return; }
     if (!tm.envs.some(x => x.id === id)) { dialogError('That environment no longer exists.'); return; }
-    await write({ [`environments/${id}/name`]: name, [`environments/${id}/is_second`]: second }, 'Environment updated successfully!');
+    await write({ [`environments/${id}/name`]: name, [`environments/${id}/is_second`]: second }, 'Mjedisi updated successfully!');
     return;
   }
-  const names = [...new Set(String(document.getElementById('tmEnvName')?.value || '').split(/\r?\n/).map(clean).filter(Boolean))];
+  const names = typedNames('tmEnvName');
   if (!names.length) { dialogError('Name is required.'); return; }
   const fresh = names.filter(n => !exists(n));
   if (!fresh.length) { dialogError(names.length === 1 ? `"${names[0]}" already exists.` : 'All of these already exist.'); return; }
@@ -586,7 +635,7 @@ async function saveEnv() {
     updates[`environments/${eid}`] = { id: eid, name, is_second: isSecond, order: order++, created_at: now };
   }
   const skipped = names.length - fresh.length;
-  await write(updates, fresh.length === 1 ? 'Environment created successfully!'
+  await write(updates, fresh.length === 1 ? 'Mjedisi created successfully!'
     : `${fresh.length} environments added.${skipped ? ` ${skipped} already existed.` : ''}`);
 }
 
@@ -595,10 +644,10 @@ function deleteEnv(id) {
   if (!e) return;
   deps.openConfirm({
     title: 'Delete Environment',
-    message: `Delete "${e.name}"?`,
+    message: `Are you sure you want to delete this mjedis?\n\n${e.name}`,
     confirmText: 'Delete',
     danger: true,
-    onConfirm: () => write({ [`environments/${id}`]: null }, 'Environment deleted successfully!', false),
+    onConfirm: () => write({ [`environments/${id}`]: null }, 'Mjedisi deleted successfully!', false),
   });
 }
 
@@ -608,7 +657,7 @@ function cardTeams() {
   return card({
     title: 'Team Configuration for Temporary Branches',
     sub: 'Select members of teams who can work together in the same environment',
-    actions: `<button type="button" class="btn-primary tm-add" data-action="tm-add-team">${PLUS}Add Configuration</button>`,
+    actions: addBtn('tm-add-team', 'Add Configuration'),
     search: searchBox('teams', 'Search teams...'),
     list: listTeams,
   });
@@ -616,16 +665,16 @@ function cardTeams() {
 
 function listTeams() {
   if (!tm.loaded.teams) return loading();
-  if (!tm.teamConfigs.length) return emptyState('No team configurations yet.', 'tm-add-team', 'Add Configuration');
+  if (!tm.teamConfigs.length) return '<p class="tm-empty">No team configurations yet.</p>';
   const all = getAuthUsers();
   const rows = tm.teamConfigs.filter(c => matches(tm.search.teams, c.team_name));
   if (!rows.length) return '<p class="tm-empty">No teams found.</p>';
   return `<div class="tm-teams">${rows.map(c => {
     const members = all.filter(u => c.allowed_users.includes(u.id));
-    return `<div class="tm-team">
-      <div class="tm-team-main">
+    return `<div class="tm-tile team">
+      <div class="tm-tile-main">
         <h3 class="tm-team-name">${esc(c.team_name)}</h3>
-        <div class="tm-chips">${members.length ? members.map(u => `<span class="tm-chip blue">${esc(nameOf(u))}</span>`).join('') : '<span class="tm-none">No members</span>'}</div>
+        <div class="tm-chips gap2">${members.map(u => `<span class="tm-chip pill blue md">${esc(nameOf(u))}</span>`).join('')}</div>
       </div>
       ${iconBtns('tm-edit-team', 'tm-delete-team', c.id, c.team_name)}
     </div>`;
@@ -637,16 +686,17 @@ function teamDialog(id) {
   if (id && !c) { toast('That configuration no longer exists.', 'error'); return; }
   tm.dialog = { type: 'team', id: id || null, picked: new Set(c ? c.allowed_users : []) };
   openDialog({
-    title: c ? 'Update Configuration' : 'Add Configuration',
+    size: 'lg2',
+    title: c ? 'Update Configurationn' : 'Add Configuration New',
     body: `
-      <div class="field-group">
-        <label class="field-label" for="tmTeamName">Team Name</label>
-        <input class="field-input" id="tmTeamName" maxlength="60" list="tmTeamList2" placeholder="e.g. Team A, Development Team" value="${esc(c?.team_name || '')}" />
+      <div class="tm-field">
+        <label class="tm-label" for="tmTeamName">Team Name</label>
+        <input class="tm-input" id="tmTeamName" maxlength="60" list="tmTeamList2" placeholder="e.g. Team A, Development Team" value="${esc(c?.team_name || '')}" />
         <datalist id="tmTeamList2">${teamsList().map(t => `<option value="${esc(t)}"></option>`).join('')}</datalist>
       </div>
-      <div class="field-group">
-        <div class="field-label">Select members (who can work together)</div>
-        <div class="tm-members" id="tmTeamMembers">${teamMembersHTML(c?.team_name || '')}</div>
+      <div class="tm-field">
+        <div class="tm-label">Select Anëtarët (who can work together)</div>
+        <div class="tm-box" id="tmTeamMembers">${teamMembersHTML(c?.team_name || '')}</div>
       </div>`,
     submit: c ? 'Update' : 'Add',
   });
@@ -657,10 +707,10 @@ function teamDialog(id) {
 function teamMembersHTML(teamName) {
   const picked = tm.dialog?.picked || new Set();
   const list = users().filter(u => (u.team || '') === teamName);
-  if (!teamName || !list.length) return '<p class="tm-empty small">No users from this team</p>';
+  if (!teamName || !list.length) return '<p class="tm-muted-sm">No users from this team</p>';
   return list.map(u => `<label class="tm-check">
     <input type="checkbox" data-tm-member="${esc(u.id)}" ${picked.has(u.id) ? 'checked' : ''} />
-    <span>${esc(nameOf(u))} <span class="muted">(${esc(u.username)})</span></span>
+    <span>${esc(nameOf(u))} (${esc(u.username)})</span>
   </label>`).join('');
 }
 
@@ -687,7 +737,7 @@ function deleteTeam(id) {
   if (!c) return;
   deps.openConfirm({
     title: 'Delete Configuration',
-    message: `Delete the configuration for "${c.team_name}"?`,
+    message: 'Are you sure you want to delete this configuration?',
     confirmText: 'Delete',
     danger: true,
     onConfirm: () => write({ [`teamConfigs/${id}`]: null }, 'Configuration deleted successfully!', false),
@@ -698,9 +748,10 @@ function deleteTeam(id) {
 
 function cardWorkItems(admin) {
   return card({
+    tone: admin ? 'blue' : 'green',
     title: admin ? 'All Work Items' : 'My Work Items',
     sub: esc(todayLabel()),
-    actions: `<button type="button" class="btn-primary tm-add" data-action="tm-add-item">${PLUS}Add Work Item</button>`,
+    actions: addBtn('tm-add-item', 'Add Work Item', 'grad-indigo'),
     search: searchBox('workitems', 'Search work items...'),
     list: () => listWorkItems(admin),
   });
@@ -709,9 +760,10 @@ function cardWorkItems(admin) {
 function listWorkItems(admin) {
   if (!tm.loaded.items || !tm.loaded.ms) return loading();
   const rows = tm.items.filter(i => matches(tm.search.workitems, i.work_item_name, i.user_name, i.team_name));
-  if (!tm.items.length) return '<p class="tm-empty">No work items for today</p>';
+  if (!tm.items.length) return '<p class="tm-empty big">No work items for today</p>';
   if (!rows.length) return '<p class="tm-empty">No work items found.</p>';
-  const yesNo = (v, cls) => v ? `<span class="tm-chip ${cls}">Yes</span>` : '<span class="tm-chip gray">No</span>';
+  const yesNo = (v, cls) => v ? `<span class="tm-chip pill ${cls}">Yes</span>` : '<span class="tm-chip pill gray">No</span>';
+  const prioCls = { 1: 'red', 2: 'orange', 3: 'yellow', 4: 'green' };
   return `<div class="tm-table-wrap"><table class="tm-table tm-items">
     <thead><tr>
       ${admin ? '<th>User</th><th>Team</th>' : ''}
@@ -720,17 +772,17 @@ function listWorkItems(admin) {
     </tr></thead>
     <tbody>${rows.map(i => {
       const target = i.environment && i.environment !== 'none' && i.environment.trim()
-        ? `<span class="tm-chip purple">${esc(i.environment)}</span>` : '<span class="tm-none">Auto</span>';
+        ? `<span class="tm-chip purple strong">${esc(i.environment)}</span>` : '<span class="tm-muted-xs">Auto</span>';
       const assigned = i.assigned_environment
-        ? `<span class="tm-chip ${i.assigned_environment === WAITING_ENV ? 'red' : 'green'}">${esc(i.assigned_environment)}</span>`
-        : '<span class="tm-none">-</span>';
+        ? `<span class="tm-chip strong ${i.assigned_environment === WAITING_ENV ? 'red' : 'green'}">${esc(i.assigned_environment)}</span>`
+        : '<span class="tm-muted-xs">-</span>';
       const note = i.comments && String(i.comments).trim()
-        ? `<button type="button" class="tm-chip orange tm-note-btn" data-action="tm-view-note" data-id="${esc(i.id)}" title="${esc(i.comments)}">Has Note</button>`
-        : '<span class="tm-none">-</span>';
+        ? `<button type="button" class="tm-chip orange tm-note-btn" data-action="tm-view-note" data-id="${esc(i.id)}" title="${esc(i.comments)}">${I.message}Has Note</button>`
+        : '<span class="tm-muted-xs">-</span>';
       return `<tr>
         ${admin ? `<td class="nowrap">${esc(i.user_name)}</td><td class="nowrap">${esc(i.team_name || '')}</td>` : ''}
-        <td class="strong tm-wi-name">${esc(i.work_item_name)}</td>
-        <td><span class="tm-chip prio-${i.priority}">${PRIORITY[i.priority] || 'Low'}</span></td>
+        <td class="tm-wi-name">${esc(i.work_item_name)}</td>
+        <td><span class="tm-chip pill strong ${prioCls[i.priority] || 'green'}">${PRIORITY[i.priority] || 'Low'}</span></td>
         <td>${target}</td>
         <td>${assigned}</td>
         <td class="tm-ms-cell"><div class="tm-chips">${selectedMs(i).map(id => `<span class="tm-chip blue">${esc(msName(id))}</span>`).join('')}</div></td>
@@ -754,40 +806,38 @@ function itemDialog(id) {
   const others = users().filter(u => u.role !== 'admin');
   const env = it?.environment && it.environment !== 'none' ? it.environment : 'none';
   openDialog({
-    wide: true,
-    title: it ? 'Update Work Item' : 'Add Work Item',
+    size: 'xl',
+    title: it ? 'Update Work Item' : 'Add Work Item New',
     body: `
-      <div class="field-group">
-        <label class="field-label" for="tmItemName">Work Item Name</label>
-        <input class="field-input" id="tmItemName" maxlength="300" placeholder="e.g. Feature-123, Bug-456" value="${esc(it?.work_item_name || '')}" />
+      <div class="tm-field">
+        <label class="tm-label" for="tmItemName">Work Item Name</label>
+        <input class="tm-input" id="tmItemName" maxlength="300" placeholder="e.g. Feature-123, Bug-456" value="${esc(it?.work_item_name || '')}" />
       </div>
-      ${admin ? `<div class="field-group">
-        <label class="field-label" for="tmItemUser">Assign to User (optional)</label>
-        <select class="field-select" id="tmItemUser" ${it ? 'disabled' : ''}>
+      ${admin ? `<div class="tm-field">
+        <label class="tm-label" for="tmItemUser">Assign to User (optional)</label>
+        <select class="tm-input tm-select" id="tmItemUser" ${it ? 'disabled' : ''}>
           ${it ? `<option>${esc(it.user_name)}${it.team_name ? ` (${esc(it.team_name)})` : ''}</option>` : `
           <option value="self">Admin (Self)</option>
           ${others.map(u => `<option value="${esc(u.id)}">${esc(nameOf(u))}${u.team ? ` (${esc(u.team)})` : ''}</option>`).join('')}`}
         </select>
       </div>` : ''}
-      <div class="tm-two">
-        <div class="field-group">
-          <label class="field-label" for="tmItemPriority">Priority (1=Highest, 4=Lowest) *</label>
-          <select class="field-select" id="tmItemPriority">
-            ${[1, 2, 3, 4].map(p => `<option value="${p}" ${(it?.priority || 2) === p ? 'selected' : ''}>${p} - ${PRIORITY[p]}</option>`).join('')}
-          </select>
-        </div>
-        ${admin ? `<div class="field-group">
-          <label class="field-label" for="tmItemEnv">Environment (optional)</label>
-          <select class="field-select" id="tmItemEnv">
-            <option value="none">None</option>
-            ${tm.envs.map(e => `<option value="${esc(e.name)}" ${env === e.name ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}
-            ${env !== 'none' && !tm.envs.some(e => e.name === env) ? `<option value="${esc(env)}" selected>${esc(env)} (deleted)</option>` : ''}
-          </select>
-        </div>` : ''}
+      <div class="tm-field">
+        <label class="tm-label" for="tmItemPriority">Priority (1=Highest, 4=Lowest) *</label>
+        <select class="tm-input tm-select" id="tmItemPriority">
+          ${[1, 2, 3, 4].map(p => `<option value="${p}" ${(it?.priority || 2) === p ? 'selected' : ''}>${p} - ${PRIORITY[p]}</option>`).join('')}
+        </select>
       </div>
-      <div class="field-group">
-        <label class="field-label" for="tmItemComments">Comments (optional)${admin ? '' : ' - Request specific environment here'}</label>
-        <textarea class="field-input tm-textarea" id="tmItemComments" rows="3" maxlength="2000" placeholder="${admin ? 'Add comments or notes...' : 'Add comments or request a specific environment if needed...'}">${esc(it?.comments || '')}</textarea>
+      ${admin ? `<div class="tm-field">
+        <label class="tm-label" for="tmItemEnv">Environment (optional)</label>
+        <select class="tm-input tm-select" id="tmItemEnv">
+          <option value="none">None</option>
+          ${tm.envs.map(e => `<option value="${esc(e.name)}" ${env === e.name ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}
+          ${env !== 'none' && !tm.envs.some(e => e.name === env) ? `<option value="${esc(env)}" selected>${esc(env)} (deleted)</option>` : ''}
+        </select>
+      </div>` : ''}
+      <div class="tm-field">
+        <label class="tm-label" for="tmItemComments">Comments (optional)${admin ? '' : ' - Request specific environment here'}</label>
+        <textarea class="tm-input tm-textarea" id="tmItemComments" rows="3" maxlength="2000" placeholder="${admin ? 'Add comments or notes...' : 'Add comments or request a specific environment if needed...'}">${esc(it?.comments || '')}</textarea>
       </div>
       <label class="tm-switch">
         <input type="checkbox" id="tmItemTemp" ${!it || it.can_temp_branch ? 'checked' : ''} />
@@ -799,21 +849,22 @@ function itemDialog(id) {
         <span class="tm-switch-ui" aria-hidden="true"></span>
         <span>Can temp branch with other QA members (cross-team)</span>
       </label>
-      <div class="field-group tm-ms-group">
+      <div class="tm-field">
         <div class="tm-ms-head">
-          <span class="field-label">Microservices</span>
-          <span class="tm-ms-count" id="tmMsCount">${sel.size} selected</span>
+          <span class="tm-label">Microservices</span>
+          <input class="tm-input tm-ms-filter" id="tmMsFilter" type="search" placeholder="Filter..." data-tm-nosubmit aria-label="Filter microservices" />
         </div>
-        <input class="field-input tm-ms-filter" id="tmMsFilter" type="search" placeholder="Filter microservices..." data-tm-nosubmit aria-label="Filter microservices" />
-        <div class="tm-ms-grid" id="tmMsGrid">${tm.ms.length ? tm.ms.map(m => `
+        <div class="tm-box tm-ms-grid" id="tmMsGrid">${tm.ms.length ? tm.ms.map(m => `
           <label class="tm-switch small" data-ms-name="${esc(m.name.toLowerCase())}">
             <input type="checkbox" data-tm-ms="${esc(m.id)}" ${sel.has(m.id) ? 'checked' : ''} />
             <span class="tm-switch-ui" aria-hidden="true"></span>
             <span>${esc(m.name)}</span>
-          </label>`).join('') : '<p class="tm-empty small">No microservices yet. An admin adds them in the Microservices tab.</p>'}
+          </label>`).join('') : '<p class="tm-muted-sm">No microservices yet. An admin adds them in the Microservices tab.</p>'}
         </div>
+        <p class="tm-ms-count" id="tmMsCount">${sel.size} selected</p>
       </div>`,
     submit: it ? 'Update' : 'Add',
+    submitClass: 'solid-blue',
   });
   document.getElementById('tmItemName')?.focus();
 }
@@ -902,7 +953,7 @@ function viewNote(id) {
   tm.dialog = { type: 'note' };
   openDialog({
     title: 'Note',
-    body: `<p class="tm-note-for">${esc(it.user_name)} · ${esc(it.work_item_name)}</p><p class="tm-note-text">${esc(it.comments || '')}</p>`,
+    body: `<p class="tm-muted-sm">${esc(it.user_name)} · ${esc(it.work_item_name)}</p><p class="tm-note-text">${esc(it.comments || '')}</p>`,
     submit: null,
   });
 }
@@ -912,13 +963,14 @@ function viewNote(id) {
 function cardAssignments() {
   const has = tm.assignments.length > 0;
   return card({
+    tone: 'purple',
     title: 'Testing Session Assignments',
     sub: esc(todayLabel()),
     actions: `
-      <button type="button" class="btn-sm ghost" data-action="tm-refresh" ${tm.busy ? 'disabled' : ''}>Refresh &amp; Auto-Update</button>
-      ${has ? `<button type="button" class="btn-sm ghost" data-action="tm-share">Copy &amp; Share</button>
-      <button type="button" class="btn-sm ghost" data-action="tm-delete-assignments" ${tm.busy ? 'disabled' : ''}>Delete Assignments</button>` : ''}
-      <button type="button" class="btn-primary" data-action="tm-generate" ${tm.busy ? 'disabled' : ''}>${tm.busy ? 'Generating...' : 'Generate List'}</button>`,
+      <button type="button" class="tm-btn outline" data-action="tm-refresh" ${tm.busy ? 'disabled' : ''}>${I.refresh}Refresh &amp; Auto-Update</button>
+      ${has ? `<button type="button" class="tm-btn outline text-blue" data-action="tm-share">${I.share}Copy &amp; Share</button>
+      <button type="button" class="tm-btn outline text-red" data-action="tm-delete-assignments" ${tm.busy ? 'disabled' : ''}>${I.trash}Delete Assignments</button>` : ''}
+      <button type="button" class="tm-btn grad-purple" data-action="tm-generate" ${tm.busy ? 'disabled' : ''}>${I.sparkles}${tm.busy ? 'Generating...' : 'Generate List'}</button>`,
     list: listAssignments,
   });
 }
@@ -939,30 +991,26 @@ function grouped() {
 function listAssignments() {
   if (!tm.loaded.assignments) return loading();
   if (!tm.assignments.length) {
-    return `<div class="tm-empty-box big"><p class="tm-empty-title">No assignments yet</p><p class="tm-help">Click "Generate List" to create today's assignments</p></div>`;
+    return `<div class="tm-empty-big">${I.sparklesBig}<p class="tm-empty-title">No assignments yet</p><p class="tm-empty-sub">Click "Generate List" to create today's assignments</p></div>`;
   }
   return `<div class="tm-envs">${grouped().map(([env, rows]) => {
     const waiting = env === WAITING_ENV;
     return `<section class="tm-env${waiting ? ' waiting' : ''}">
-      <header class="tm-env-hdr"><h3>${esc(env)}</h3><span>${rows.length} person(s)</span></header>
-      <div class="tm-table-wrap"><table class="tm-table">
+      <header class="tm-env-hdr"><h3>${esc(env)}</h3><p>${rows.length} person(s)</p></header>
+      <div class="tm-table-wrap"><table class="tm-table tm-env-table">
         <colgroup><col class="c-user"><col class="c-team"><col class="c-item"><col class="c-ms"><col class="c-status"></colgroup>
         <thead><tr><th>User</th><th>Team</th><th>Work Item</th><th>Microservices</th><th>${waiting ? 'Force Assign' : 'Status'}</th></tr></thead>
         <tbody>${rows.map(a => {
           const idx = tm.assignments.indexOf(a);
-          // "Pre-selected by Admin" / "Force assigned by Admin" sit in the
-          // old app's conflicts list but aren't conflicts: shown as a note.
-          const notes = a.conflicts.filter(c => ADMIN_NOTES.has(c));
-          const real = a.conflicts.filter(c => !ADMIN_NOTES.has(c));
           const status = waiting
-            ? `<button type="button" class="btn-mini" data-action="tm-force" data-index="${idx}">Force Assign</button>`
-            : `${a.is_temp_branch ? '<span class="tm-chip amber">Temp Branch</span>' : ''}${real.length ? `<div class="tm-conflicts">Conflicts: ${esc(real.join(', '))}</div>` : ''}${notes.length ? `<div class="tm-status-note">${esc(notes.join(', '))}</div>` : ''}`;
+            ? `<button type="button" class="tm-btn outline sm orange" data-action="tm-force" data-index="${idx}">${I.alert}Force Assign</button>`
+            : `${a.is_temp_branch ? '<span class="tm-chip pill amber">Temp Branch</span>' : ''}${a.conflicts.length ? `<div class="tm-conflicts">Conflicts: ${esc(a.conflicts.join(', '))}</div>` : ''}`;
           return `<tr>
-            <td class="nowrap">${esc(a.user_name)}</td>
+            <td>${esc(a.user_name)}</td>
             <td><span class="tm-chip blue">${esc(a.team_name || '')}</span></td>
-            <td class="strong tm-wi-name">${esc(a.work_item_name)}</td>
+            <td class="strong">${esc(a.work_item_name)}</td>
             <td><div class="tm-chips">${a.microservices.map(m => `<span class="tm-chip purple">${esc(m)}</span>`).join('')}</div></td>
-            <td>${status}</td>
+            <td><div class="tm-status">${status}</div></td>
           </tr>`;
         }).join('')}</tbody>
       </table></div>
@@ -970,7 +1018,6 @@ function listAssignments() {
   }).join('')}</div>`;
 }
 
-/** Today's items in the shape assign.js (and the old backend) expects. */
 function algorithmInput() {
   const items = tm.items.map(i => {
     const dict = {};
@@ -1082,22 +1129,25 @@ function forceDialog(index) {
   if (!a || a.assigned_environment !== WAITING_ENV) { toast('That row is no longer waiting.', 'error'); return; }
   tm.dialog = { type: 'force', user_id: a.user_id, work_item_name: a.work_item_name };
   openDialog({
+    titleHTML: `<span class="tm-force-title">${I.alertBig}Force Assign to Environment</span>`,
     title: 'Force Assign to Environment',
     body: `
       <div class="tm-force-who">
-        <p class="strong">${esc(a.user_name)}</p>
-        <p class="muted">${esc(a.work_item_name)}</p>
+        <p class="tm-force-name">${esc(a.user_name)}</p>
+        <p class="tm-force-item">${esc(a.work_item_name)}</p>
         <div class="tm-chips">${a.microservices.map(m => `<span class="tm-chip purple">${esc(m)}</span>`).join('')}</div>
       </div>
-      <div class="field-group">
-        <label class="field-label" for="tmForceEnv">Select Environment</label>
-        <select class="field-select" id="tmForceEnv">
+      <div class="tm-field">
+        <label class="tm-label" for="tmForceEnv">Select Environment:</label>
+        <select class="tm-input tm-select" id="tmForceEnv">
           <option value="">Choose an environment...</option>
           ${tm.envs.map(e => `<option value="${esc(e.name)}">${esc(e.name)}${e.is_second ? ' (FE only)' : ''}</option>`).join('')}
         </select>
       </div>
       <div class="tm-warn"><b>Warning:</b> Force assigning may cause conflicts with other users in the same environment. Are you sure you want to proceed?</div>`,
     submit: 'Yes, Force Assign',
+    submitClass: 'orange-solid',
+    footer: true,
     submitDisabled: true,
   });
 }
@@ -1150,6 +1200,7 @@ function dialogRoot() {
     root = document.createElement('div');
     root.id = 'tmModal';
     root.className = 'modal-bg tm-modal-bg';
+    root.setAttribute('data-tm', '');
     // First in <body>: Escape / Back close the first open .modal-bg, and
     // this one sits on top of Room Monitor's own dialogs.
     document.body.insertBefore(root, document.body.firstChild);
@@ -1157,19 +1208,19 @@ function dialogRoot() {
   return root;
 }
 
-function openDialog({ title, body, submit, wide = false, submitDisabled = false }) {
+function openDialog({ title, titleHTML = '', body, submit, size = 'lg', submitClass = 'primary', footer = false, submitDisabled = false }) {
   const root = dialogRoot();
-  root.innerHTML = `<div class="modal tm-modal${wide ? ' wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="tmModalTitle">
-    <div class="modal-hdr">
-      <span class="modal-title" id="tmModalTitle">${esc(title)}</span>
-      <button class="panel-x" type="button" data-action="tm-close" aria-label="Close">×</button>
-    </div>
-    <div class="modal-body tm-modal-body">${body}<div class="auth-error-banner tm-dialog-error" id="tmDialogError" hidden></div></div>
-    <div class="modal-footer">
-      ${submit ? `<button class="btn-cancel" type="button" data-action="tm-close">Cancel</button>
-      <button class="btn-primary" type="button" data-action="tm-submit" id="tmSubmit" ${submitDisabled ? 'disabled' : ''}>${esc(submit)}</button>`
-        : '<button class="btn-primary" type="button" data-action="tm-close">Close</button>'}
-    </div>
+  const actions = !submit
+    ? '<div class="tm-dlg-footer"><button class="tm-btn outline" type="button" data-action="tm-close">Close</button></div>'
+    : footer
+      ? `<div class="tm-dlg-footer"><button class="tm-btn outline" type="button" data-action="tm-close">Cancel</button>
+         <button class="tm-btn ${submitClass}" type="button" data-action="tm-submit" id="tmSubmit" ${submitDisabled ? 'disabled' : ''}>${esc(submit)}</button></div>`
+      : `<button class="tm-btn ${submitClass} block" type="button" data-action="tm-submit" id="tmSubmit" ${submitDisabled ? 'disabled' : ''}>${esc(submit)}</button>`;
+  root.innerHTML = `<div class="tm-dlg ${size}" role="dialog" aria-modal="true" aria-labelledby="tmModalTitle">
+    <button class="tm-dlg-x" type="button" data-action="tm-close" aria-label="Close">${I.x}</button>
+    <h2 class="tm-dlg-title" id="tmModalTitle">${titleHTML || esc(title)}</h2>
+    <div class="tm-dlg-body">${body}<div class="tm-dlg-error" id="tmDialogError" hidden></div></div>
+    ${actions}
   </div>`;
   root.classList.add('open');
 }
@@ -1232,6 +1283,8 @@ function onClick(event) {
   const admin = isAdminSession();
   switch (a) {
     case 'tm-tab': setTab(el.dataset.tab); break;
+    case 'tm-theme': deps.toggleTheme(); break;
+    case 'tm-paste-list': openPasteList(el.dataset.for); break;
     case 'tm-close': closeDialog(); break;
     case 'tm-submit': submitDialog(); break;
     case 'tm-add-item': itemDialog(null); break;
@@ -1312,10 +1365,20 @@ function onChange(event) {
 }
 
 function onKeydown(event) {
+  const t = event.target;
+  if (event.key !== 'Enter' || !t?.closest?.('#tmModal')) return;
   // Enter in the microservice filter must not submit the work item.
-  if (event.key === 'Enter' && event.target?.hasAttribute?.('data-tm-nosubmit')) {
+  if (t.hasAttribute('data-tm-nosubmit')) {
     event.preventDefault();
     event.stopImmediatePropagation();
+    return;
+  }
+  // Enter in a field submits the dialog, like the old app's forms.
+  if (t.tagName === 'INPUT' && t.type !== 'checkbox') {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const btn = document.getElementById('tmSubmit');
+    if (btn && !btn.disabled) btn.click();
   }
 }
 
