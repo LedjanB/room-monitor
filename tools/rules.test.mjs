@@ -153,10 +153,12 @@ await t('settings (team-based, Teams webhook): admin only', async () => {
   await assertFails(update(ref(as('admin1'), 'testing/settings'), { teamsWebhook: 'http://plain' }));
   await assertFails(update(ref(as('admin1'), 'testing/settings'), { other: 1 }));
 });
-await t('Teams email on a user: admin sets a valid one only', async () => {
-  await assertSucceeds(update(ref(as('admin1'), 'users/user2'), { teamsEmail: 'user.two@example.com' }));
-  await assertFails(update(ref(as('admin1'), 'users/user2'), { teamsEmail: 'not an email' }));
-  await assertFails(update(ref(as('user1'), 'users/user1'), { teamsEmail: 'me@example.com' }));
+await t('Teams mention link on a user: admin sets a valid one only', async () => {
+  const id = '8:orgid:00000000-0000-4000-8000-000000000001';
+  await assertSucceeds(update(ref(as('admin1'), 'users/user2'), { teamsId: id, teamsName: 'User Two' }));
+  await assertFails(update(ref(as('admin1'), 'users/user2'), { teamsId: 'someone@example.com' }));
+  await assertFails(update(ref(as('admin1'), 'users/user2'), { teamsName: 'x'.repeat(81) }));
+  await assertFails(update(ref(as('user1'), 'users/user1'), { teamsId: id }));
 });
 await t('admin moves a work item to another user', async () => {
   await assertSucceeds(update(ref(as('admin1'), 'testing'), {

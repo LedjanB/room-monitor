@@ -162,7 +162,7 @@ export function isAdminSession() { return _session?.role === 'admin'; }
 export function getAuthUsers() {
   return _data.users.map(u => ({
     id: u.id, username: u.username, role: u.role, createdAt: u.createdAt,
-    displayName: u.displayName || '', team: u.team || '', teamsEmail: u.teamsEmail || '',
+    displayName: u.displayName || '', team: u.team || '', teamsId: u.teamsId || '', teamsName: u.teamsName || '',
   }));
 }
 
@@ -214,7 +214,7 @@ export async function createUser(username, password, role, extra = {}) {
   const team = cleanProfileText(extra.team);
   if (displayName.length > PROFILE_MAX) return { ok: false, error: `Display name must be ${PROFILE_MAX} characters or less.` };
   if (team.length > PROFILE_MAX) return { ok: false, error: `Team must be ${PROFILE_MAX} characters or less.` };
-  if (cleanEmail(extra.teamsEmail) === false) return { ok: false, error: 'Teams email doesn’t look like an email address.' };
+  if (extra.teamsId && !cleanTeams(extra.teamsId, extra.teamsName)) return { ok: false, error: 'That Teams mention could not be read. Paste it again.' };
   if (!name)            return { ok: false, error: 'Username is required.' };
   if (name.length < 2)  return { ok: false, error: 'Username must be at least 2 characters.' };
   if (name.length > 40) return { ok: false, error: 'Username must be 40 characters or less.' };
@@ -236,9 +236,8 @@ export async function createUser(username, password, role, extra = {}) {
   const user = { id: uid, username: name, role, createdAt: new Date().toISOString() };
   if (displayName) user.displayName = displayName;
   if (team) user.team = team;
-  const teamsEmail = cleanEmail(extra.teamsEmail);
-  if (teamsEmail === false) return { ok: false, error: 'Teams email doesn’t look like an email address.' };
-  if (teamsEmail) user.teamsEmail = teamsEmail;
+  const tl = extra.teamsId ? cleanTeams(extra.teamsId, extra.teamsName) : null;
+  if (tl) { user.teamsId = tl.id; user.teamsName = tl.name; }
 
   if (_firstRun) {
     // Bootstrap: sign the new admin in on this browser, then let them
@@ -322,14 +321,15 @@ export async function setUserRole(userId, newRole) {
 }
 
 /** Sets a user's display name and team (admin only). Empty clears it. */
-/** '' when empty, false when not an email, else the trimmed lower-case email. */
-function cleanEmail(v) {
-  const t = String(v ?? '').trim().toLowerCase();
-  if (!t) return '';
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t) && t.length <= 120 ? t : false;
+/** A Teams mention link: { id: '8:orgid:<guid>', name } or null when invalid. */
+function cleanTeams(id, name) {
+  const i = String(id ?? '').trim();
+  const n = String(name ?? '').replace(/\s+/g, ' ').trim();
+  if (!/^8:orgid:[0-9a-f-]{36}$/i.test(i) || !n || n.length > 80) return null;
+  return { id: i.toLowerCase(), name: n };
 }
 
-export async function updateUserProfile(userId, { displayName, team, teamsEmail }) {
+export async function updateUserProfile(userId, { displayName, team, teamsId, teamsName }) {
   const user = _data.users.find(u => u.id === userId);
   if (!user) return { ok: false, error: 'User not found.' };
   const patch = {};
@@ -343,10 +343,13 @@ export async function updateUserProfile(userId, { displayName, team, teamsEmail 
     if (v.length > PROFILE_MAX) return { ok: false, error: `Team must be ${PROFILE_MAX} characters or less.` };
     patch.team = v || null;
   }
-  if (teamsEmail !== undefined) {
-    const v = cleanEmail(teamsEmail);
-    if (v === false) return { ok: false, error: 'Teams email doesn’t look like an email address.' };
-    patch.teamsEmail = v || null;
+  if (teamsId !== undefined) {
+    if (!teamsId) { patch.teamsId = null; patch.teamsName = null; }
+    else {
+      const tl = cleanTeams(teamsId, teamsName);
+      if (!tl) return { ok: false, error: 'That Teams mention could not be read. Paste it again.' };
+      patch.teamsId = tl.id; patch.teamsName = tl.name;
+    }
   }
   if (!Object.keys(patch).length) return { ok: true };
   try {

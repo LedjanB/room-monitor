@@ -362,12 +362,13 @@ function listUsers() {
   if (!getAuthUsers().length) return loading();
   if (!rows.length) return '<p class="tm-empty">No users found.</p>';
   return `<div class="tm-table-wrap"><table class="tm-table">
-    <thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Team</th><th class="right">Actions</th></tr></thead>
+    <thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Team</th><th>Teams tag</th><th class="right">Actions</th></tr></thead>
     <tbody>${rows.map(u => `<tr>
       <td class="nowrap">${esc(nameOf(u))}${me && me.id === u.id ? ' <span class="tm-you">you</span>' : ''}</td>
       <td>${esc(u.username)}</td>
       <td><span class="tm-chip pill ${u.role === 'admin' ? 'purple' : 'blue'}">${u.role === 'admin' ? 'Admin' : 'User'}</span></td>
       <td>${u.team ? esc(u.team) : '<span class="tm-muted-xs">No team</span>'}</td>
+      <td>${u.teamsId ? `<span class="tm-chip pill green" title="Tagged as @${esc(u.teamsName)}">Linked</span>` : '<span class="tm-muted-xs">Not linked</span>'}</td>
       <td class="right">${iconBtns('tm-edit-user', 'tm-delete-user', u.id, nameOf(u))}</td>
     </tr>`).join('')}</tbody>
   </table></div>`;
@@ -378,7 +379,7 @@ function userDialog(userId) {
   if (userId && !u) { toast('That user no longer exists.', 'error'); return; }
   const me = getAuthSession();
   const self = u && me && me.id === u.id;
-  tm.dialog = { type: 'user', id: userId || null };
+  tm.dialog = { type: 'user', id: userId || null, teams: u?.teamsId ? { id: u.teamsId, name: u.teamsName } : null };
   openDialog({
     size: 'md',
     title: u ? 'Update Userin' : 'Add User New',
@@ -408,9 +409,9 @@ function userDialog(userId) {
           : '<input class="tm-input" id="tmUserPass" type="password" autocomplete="new-password" placeholder="Minimum 6 characters" />'}
       </div>
       <div class="tm-field">
-        <label class="tm-label" for="tmUserEmail">Teams email (optional)</label>
-        <input class="tm-input" id="tmUserEmail" type="email" maxlength="120" autocomplete="off" placeholder="name@company.com" value="${esc(u?.teamsEmail || '')}" />
-        <p class="tm-help">Used to @mention them when the list is posted to Teams.</p>
+        <span class="tm-label">Teams tag (optional)</span>
+        <div id="tmTeamsLink">${teamsLinkHTML()}</div>
+        <p class="tm-help">So this person gets tagged when the list is pasted in Teams. In Teams, type @ and pick them in a message box (don’t send), press Ctrl+A then Ctrl+C. Then click the box here and press Ctrl+V.</p>
       </div>
       <div class="tm-field">
         <label class="tm-label" for="tmUserTeam">Team Name</label>
@@ -422,16 +423,59 @@ function userDialog(userId) {
   document.getElementById(self ? 'tmUserDisplay' : 'tmUserRole')?.focus();
 }
 
+function teamsLinkHTML() {
+  const tl = tm.dialog?.teams;
+  if (tl) {
+    return `<div class="tm-teams-linked"><span class="tm-tp-at">@${esc(tl.name)}</span><span class="tm-muted-xs">linked</span>
+      <button type="button" class="tm-btn ghost sm text-red" data-action="tm-teams-unlink">Remove</button></div>`;
+  }
+  return '<div class="tm-teams-paste" id="tmTeamsPaste" tabindex="0" role="textbox" aria-label="Paste a Teams mention here">Click here, then press Ctrl+V</div>';
+}
+
+/** Reads the person out of a mention copied from a Teams message box. */
+export function parseTeamsMention(html) {
+  const re = /<mention\b[^>]*\bmri="(8:orgid:[0-9a-f-]{36})"[^>]*>([\s\S]*?)<\/mention>/gi;
+  const all = [...String(html || '').matchAll(re)].map(m => ({
+    id: m[1].toLowerCase(),
+    part: m[2].replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\u2060/g, '').trim(),
+  }));
+  if (!all.length) return null;
+  const id = all[0].id;
+  const name = all.filter(m => m.id === id).map(m => m.part).filter(Boolean).join(' ');
+  return name ? { id, name, others: new Set(all.map(m => m.id)).size - 1 } : null;
+}
+
+function onPaste(event) {
+  const box = event.target?.closest?.('#tmTeamsPaste');
+  if (!box || tm.dialog?.type !== 'user') return;
+  event.preventDefault();
+  const found = parseTeamsMention(event.clipboardData?.getData('text/html'));
+  if (!found) {
+    const sent = /data-mention-type="person"/.test(event.clipboardData?.getData('text/html') || '');
+    dialogError(sent
+      ? 'That was copied from a sent message, which has no tag info. Copy the @name from the message box before sending.'
+      : 'No @mention found. In Teams, type @ and pick the person in the message box, then Ctrl+A, Ctrl+C.');
+    return;
+  }
+  tm.dialog.teams = { id: found.id, name: found.name };
+  const err = document.getElementById('tmDialogError');
+  if (err) err.hidden = true;
+  document.getElementById('tmTeamsLink').innerHTML = teamsLinkHTML();
+  if (found.others) toast(`More than one person was copied; linked ${found.name}.`, 'info');
+}
+
 async function saveUser() {
   const id = tm.dialog?.id;
   const role = document.getElementById('tmUserRole')?.value || 'user';
   const displayName = document.getElementById('tmUserDisplay')?.value || '';
   const team = document.getElementById('tmUserTeam')?.value || '';
-  const teamsEmail = document.getElementById('tmUserEmail')?.value || '';
+  const tl = tm.dialog?.teams || null;
+  const teamsId = tl ? tl.id : '';
+  const teamsName = tl ? tl.name : '';
   if (!id) {
     const username = document.getElementById('tmUserName')?.value || '';
     const password = document.getElementById('tmUserPass')?.value || '';
-    const res = await busyDialog(() => createUser(username, password, role, { displayName, team, teamsEmail }));
+    const res = await busyDialog(() => createUser(username, password, role, { displayName, team, teamsId, teamsName }));
     if (!res.ok) { dialogError(res.error); return; }
     closeDialog();
     toast('Useri created successfully!');
@@ -439,7 +483,7 @@ async function saveUser() {
     const u = getAuthUsers().find(x => x.id === id);
     if (!u) { dialogError('That user no longer exists.'); return; }
     const res = await busyDialog(async () => {
-      const r1 = await updateUserProfile(id, { displayName, team, teamsEmail });
+      const r1 = await updateUserProfile(id, { displayName, team, teamsId, teamsName });
       if (!r1.ok) return r1;
       if (u.role !== role) return setUserRole(id, role);
       return { ok: true };
@@ -1170,13 +1214,23 @@ function shareDateLabel() {
 /** One line per person: "Name ms, ms". -second envs are Front only, so just the name. */
 function shareGroups() {
   const second = new Set(tm.envs.filter(e => e.is_second).map(e => e.name));
+  const byId = new Map(getAuthUsers().map(u => [u.id, u]));
   return grouped().map(([env, rows]) => ({
     env: env === WAITING_ENV ? 'Waiting' : env,
     lines: rows.map(a => {
       const ms = second.has(env) ? [] : a.microservices;
-      return { name: a.user_name, rest: ms.length ? ' ' + ms.join(', ') : '' };
+      const u = byId.get(a.user_id);
+      return { name: a.user_name, tag: u?.teamsId ? { id: u.teamsId, name: u.teamsName } : null, rest: ms.length ? ' ' + ms.join(', ') : '' };
     }),
   }));
+}
+
+/** A tag in the same shape Teams puts on the clipboard from its message box,
+ *  so pasting it in Teams makes a real @mention. */
+function teamsMentionHTML(tag) {
+  const inner = tag.name.split(' ').filter(Boolean)
+    .map(part => `<mention mri="${esc(tag.id)}" type="person" aria-label="${esc(part)}">${esc(part)}</mention>`).join('&nbsp;');
+  return `<span data-teams="true">\u2060<readonly class="skipProofing" itemtype="http://schema.skype.com/Mention" spellcheck="false">${inner}</readonly></span>`;
 }
 
 function shareText() {
@@ -1192,7 +1246,7 @@ function shareText() {
 function shareHTML() {
   let html = `<p><b>${esc(shareDateLabel())}</b></p>`;
   for (const g of shareGroups()) {
-    html += `<p>${esc(g.env)}</p><ul>${g.lines.map(l => `<li>${esc(l.name)}${esc(l.rest)}</li>`).join('')}</ul>`;
+    html += `<p>${esc(g.env)}</p><ul>${g.lines.map(l => `<li>${l.tag ? teamsMentionHTML(l.tag) : esc(l.name)}${esc(l.rest)}</li>`).join('')}</ul>`;
   }
   return html;
 }
@@ -1217,7 +1271,7 @@ function teamsSettingsDialog() {
         <input class="tm-input" id="tmTeamsHook" type="url" autocomplete="off" placeholder="https://..." value="${esc(tm.settings.teamsWebhook)}" />
       </div>
       <p class="tm-help">In Teams, open the channel → ⋯ → Workflows → “Post to a channel when a webhook request is received”, finish it, then paste the URL it gives you here. Only admins can see it.</p>
-      <p class="tm-help">People are @mentioned when their Teams email is set on the Users tab.</p>`,
+      <p class="tm-help">People are tagged when their Teams tag is linked on the Users tab.</p>`,
     submit: 'Save',
   });
   document.getElementById('tmTeamsHook')?.focus();
@@ -1242,7 +1296,7 @@ function teamsMessage() {
       const u = byId.get(a.user_id);
       const name = a.user_name;
       const ms = second.has(env) ? '' : (a.microservices.length ? ' ' + a.microservices.join(', ') : '');
-      if (u?.teamsEmail) { mentions.set(u.teamsEmail, name); return `- <at>${name}</at>${ms}`; }
+      if (u?.teamsId) { mentions.set(u.teamsId.replace(/^8:orgid:/, ''), u.teamsName); return `- <at>${u.teamsName}</at>${ms}`; }
       return `- ${name}${ms}`;
     });
     blocks.push({ type: 'TextBlock', text: lines.join('\n'), wrap: true, spacing: 'Small' });
@@ -1278,14 +1332,14 @@ function postTeamsDialog() {
     ? `<p class="tm-tp-h">${esc(b.text)}</p>`
     : `<ul class="tm-tp-list">${b.text.split('\n').map(l => `<li>${esc(l.replace(/^- /, '')).replace(/&lt;at&gt;(.*?)&lt;\/at&gt;/g, '<span class="tm-tp-at">@$1</span>')}</li>`).join('')}</ul>`).join('');
   const missing = [...new Set(tm.assignments.map(a => a.user_id))]
-    .filter(id => !getAuthUsers().find(u => u.id === id)?.teamsEmail)
+    .filter(id => !getAuthUsers().find(u => u.id === id)?.teamsId)
     .map(id => tm.assignments.find(a => a.user_id === id).user_name);
   tm.dialog = { type: 'post-teams' };
   openDialog({
     size: 'lg',
     title: 'Post to Teams',
     body: `<div class="tm-teams-preview">${html}</div>
-      <p class="tm-help">${mentions.size} ${mentions.size === 1 ? 'person' : 'people'} will be @mentioned.${missing.length ? ` No Teams email (not mentioned): ${esc(missing.join(', '))}.` : ''}</p>`,
+      <p class="tm-help">${mentions.size} ${mentions.size === 1 ? 'person' : 'people'} will be @mentioned.${missing.length ? ` Not linked to Teams (not tagged): ${esc(missing.join(', '))}.` : ''}</p>`,
     submit: 'Post',
     footer: true,
     submitClass: 'grad-blue',
@@ -1331,7 +1385,8 @@ async function share() {
     } else {
       await navigator.clipboard.writeText(text);
     }
-    toast('Assignments copied to clipboard!');
+    const tagged = new Set(shareGroups().flatMap(g => g.lines.filter(l => l.tag).map(l => l.tag.id))).size;
+    toast(tagged ? `Copied! Paste it in Teams; ${tagged} ${tagged === 1 ? 'person' : 'people'} will be tagged.` : 'Assignments copied to clipboard!');
   } catch (e) {
     // Fallback for browsers that block the clipboard API.
     const ta = document.createElement('textarea');
@@ -1538,6 +1593,9 @@ function onClick(event) {
         case 'tm-share': share(); break;
         case 'tm-post-teams': postTeamsDialog(); break;
         case 'tm-teams-settings': teamsSettingsDialog(); break;
+        case 'tm-teams-unlink':
+          if (tm.dialog?.type === 'user') { tm.dialog.teams = null; document.getElementById('tmTeamsLink').innerHTML = teamsLinkHTML(); }
+          break;
         case 'tm-delete-assignments': deleteAssignments(); break;
         case 'tm-force': forceDialog(Number(el.dataset.index)); break;
         default: break;
@@ -1619,6 +1677,7 @@ export function initTesting(injected) {
   document.addEventListener('click', onClick);
   document.addEventListener('input', onInput);
   document.addEventListener('change', onChange);
+  document.addEventListener('paste', onPaste);
   document.addEventListener('keydown', onKeydown, true);
   subscribeUsersList(() => changed());
   // Past midnight, move to the new day's list.
