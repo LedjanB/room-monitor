@@ -1393,6 +1393,19 @@ function algorithmInput() {
   return { items, envs, ms };
 }
 
+/** A random number source that always starts the same for a given day. */
+function dayRng(date) {
+  let h = 2166136261;
+  for (const c of String(date)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
+  let t = h >>> 0;
+  return () => {
+    t = (t + 0x6D2B79F5) >>> 0;
+    let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 async function generate({ quiet = false } = {}) {
   if (tm.busy) return;
   if (!tm.loaded.items || !tm.loaded.envs || !tm.loaded.ms) { toast('Still loading, try again in a second.', 'info'); return; }
@@ -1400,7 +1413,9 @@ async function generate({ quiet = false } = {}) {
   changed();
   try {
     const { items, envs, ms } = algorithmInput();
-    const result = generateAssignments(items, envs, ms, { random: !tm.settings.teamBased });
+    // Random mode uses a shuffle fixed for the day: the same work items always
+    // give the same list, so Refresh only changes it when the items changed.
+    const result = generateAssignments(items, envs, ms, { random: !tm.settings.teamBased, rng: dayRng(tm.date) });
     if (result.length) {
       const date = tm.date;
       const me = getAuthSession();
@@ -1513,7 +1528,7 @@ function teamsSettingsDialog() {
         <span class="tm-switch-ui" aria-hidden="true"></span>
         <span>Assign environments by team</span>
       </label>
-      <p class="tm-help">Off (default): Generate List shares environments out randomly, teams don’t matter. On: people of the same team are put together, like the old app. Either way, no one shares a microservice without a temp branch.</p>
+      <p class="tm-help">Off (default): Generate List shares environments out randomly and teams don’t matter, so anyone who allows temp branches can share an env with anyone else who does. On: people of the same team are put together, like the old app. Either way, no one shares a microservice without a temp branch.</p>
       <hr class="tm-hr" />
       <div class="tm-field">
         <label class="tm-label" for="tmTeamsHook">Workflow webhook URL</label>

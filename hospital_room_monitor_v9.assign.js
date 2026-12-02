@@ -52,6 +52,18 @@ function cmpStr(a, b) {
  */
 export function generateAssignments(workItems, environments, microservices, opts = {}) {
   if (!workItems.length) return [];
+  if (opts.random) {
+    // Teams don't matter in random mode: everyone counts as one team, so
+    // two people who both allow temp branches can share an env whatever
+    // their team. Real team names are put back on the rows at the end.
+    const realTeam = new Map(workItems.map(i => [i.user_id, i.team_name]));
+    const rows = generateCore(workItems.map(i => ({ ...i, team_name: '' })), environments, microservices, { ...opts, random: true });
+    return rows.map(r => ({ ...r, team_name: realTeam.get(r.user_id) ?? r.team_name }));
+  }
+  return generateCore(workItems, environments, microservices, opts);
+}
+
+function generateCore(workItems, environments, microservices, opts = {}) {
   // Random mode (admin setting, off by default): teams are ignored when
   // choosing an environment and the order is shuffled. The safety rules
   // stay: no shared microservice without a temp branch, Front-only to
