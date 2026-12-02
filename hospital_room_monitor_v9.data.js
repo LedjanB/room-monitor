@@ -20,6 +20,7 @@ export const STATUS = {
 // See LOCAL_UI_STORAGE_KEY below. Only floors/rooms/devState/positions/
 // uidCounter are actual shared team data.
 export const state = {
+  app: 'home', // 'home' (chooser) | 'rooms' | 'testing'. Never saved: the chooser shows each time the app opens.
   currentFloorId: 'f1',
   currentRoom: null,
   editingRoomId: null,

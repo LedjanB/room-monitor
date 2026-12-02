@@ -18,6 +18,12 @@
         },
         "role": {
           ".validate": "newData.val() === 'admin' || newData.val() === 'user'"
+        },
+        "displayName": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 60"
+        },
+        "team": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 60"
         }
       }
     },
@@ -30,6 +36,46 @@
       "$noteId": {
         ".write": "auth != null && root.child('users').child(auth.uid).exists()",
         ".validate": "newData.hasChildren(['message', 'ts']) && newData.child('message').isString() && newData.child('message').val().length <= 500 && newData.child('ts').isNumber() && newData.child('ts').val() <= now + 600000"
+      }
+    },
+    "testing": {
+      "microservices": {
+        ".read": "auth != null && root.child('users').child(auth.uid).exists()",
+        ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin'"
+      },
+      "environments": {
+        ".read": "auth != null && root.child('users').child(auth.uid).exists()",
+        ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin'"
+      },
+      "teamConfigs": {
+        ".read": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin'",
+        ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin'"
+      },
+      "assignments": {
+        ".read": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin'",
+        ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin'"
+      },
+      "workItems": {
+        "$date": {
+          ".read": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin'",
+          ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin'",
+          "$uid": {
+            ".read": "auth != null && auth.uid === $uid && root.child('users').child(auth.uid).exists()",
+            "$itemId": {
+              ".write": "auth != null && auth.uid === $uid && root.child('users').child(auth.uid).exists()",
+              ".validate": "newData.hasChildren(['id', 'user_id', 'work_item_name', 'priority']) && newData.child('id').val() === $itemId && newData.child('user_id').val() === $uid && newData.child('date').val() === $date && (root.child('users').child(auth.uid).child('role').val() === 'admin' || newData.child('assigned_environment').val() === data.child('assigned_environment').val())",
+              "work_item_name": {
+                ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 300"
+              },
+              "priority": {
+                ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 4"
+              },
+              "comments": {
+                ".validate": "newData.isString() && newData.val().length <= 2000"
+              }
+            }
+          }
+        }
       }
     }
   }
