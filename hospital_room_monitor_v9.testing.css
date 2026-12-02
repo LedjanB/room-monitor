@@ -407,3 +407,14 @@ body #confirmModal .btn-primary.danger{background:#dc2626;}
 .tm-teams-linked{display:flex;align-items:center;gap:10px;border:1px solid var(--tm-border,#e5e5e5);border-radius:8px;padding:8px 12px;}
 .tm-teams-linked .tm-btn{margin-left:auto;}
 .tm-import-info{margin-top:12px;font-size:14px;}
+/* Work Items table: fit the card, no sideways scrolling on a normal screen */
+.tm-items{font-size:14px;line-height:20px;}
+.tm-items th,.tm-items td{padding:10px 8px;}
+.tm-items th:first-child,.tm-items td:first-child{padding-left:12px;}
+.tm-items .tm-wi-name{min-width:140px;font-weight:600;}
+.tm-items .tm-ms-cell{min-width:200px;}
+.tm-items .tm-ms-cell .tm-chips{flex-wrap:wrap;gap:4px;}
+.tm-items .tm-chip{white-space:nowrap;}
+.tm-chips.col{flex-direction:column;align-items:flex-start;gap:4px;}
+.tm-items td.nowrap:first-child{white-space:nowrap;}
+.tm-items td.nowrap:nth-child(2){min-width:96px;}

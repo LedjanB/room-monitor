@@ -1126,9 +1126,10 @@ function listWorkItems(admin) {
     <tbody>${rows.map(i => {
       const target = i.environment && i.environment !== 'none' && i.environment.trim()
         ? `<span class="tm-chip purple strong">${esc(i.environment)}</span>` : '<span class="tm-muted-xs">Auto</span>';
-      const assigned = i.assigned_environment
-        ? `<span class="tm-chip strong ${i.assigned_environment === WAITING_ENV ? 'red' : 'green'}">${esc(i.assigned_environment)}</span>`
-        : '<span class="tm-muted-xs">-</span>';
+      const split = String(i.assigned_environment || '').match(/^(.+) \(FE\) \+ (.+) \(BE\)$/);
+      const assigned = !i.assigned_environment ? '<span class="tm-muted-xs">-</span>'
+        : split ? `<div class="tm-chips col"><span class="tm-chip strong green">${esc(split[1])} · FE</span><span class="tm-chip strong green">${esc(split[2])} · BE</span></div>`
+        : `<span class="tm-chip strong ${i.assigned_environment === WAITING_ENV ? 'red' : 'green'}">${esc(i.assigned_environment === WAITING_ENV ? 'Waiting' : i.assigned_environment)}</span>`;
       const note = i.comments && String(i.comments).trim()
         ? `<button type="button" class="tm-chip orange tm-note-btn" data-action="tm-view-note" data-id="${esc(i.id)}" title="${esc(i.comments)}">${I.message}Has Note</button>`
         : '<span class="tm-muted-xs">-</span>';
