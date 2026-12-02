@@ -88,7 +88,13 @@
   --tm-primary:#fafafa;--tm-primary-fg:#171717;--tm-switch-off:#334155;
   background:linear-gradient(to bottom right,#0f172a,#1e293b,#0f172a);
 }
-.tm-container{max-width:1280px;margin:0 auto;padding:0 24px;}
+/* Same as the old app's Tailwind "container": grows with the screen, up to 1536px */
+.tm-container{width:100%;margin:0 auto;padding:0 24px;}
+@media (min-width:640px){.tm-container{max-width:640px;}}
+@media (min-width:768px){.tm-container{max-width:768px;}}
+@media (min-width:1024px){.tm-container{max-width:1024px;}}
+@media (min-width:1280px){.tm-container{max-width:1280px;}}
+@media (min-width:1536px){.tm-container{max-width:1536px;}}
 .tm-main{padding-top:32px;padding-bottom:32px;}
 
 /* header */
