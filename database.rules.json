@@ -83,14 +83,14 @@
       "settings": {
         ".read": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin'",
         ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin'",
-        "randomAssign": {
-          ".validate": "newData.isBoolean()"
-        },
         "$other": {
           ".validate": false
         },
         "teamsWebhook": {
           ".validate": "newData.isString() && newData.val().length <= 2000 && newData.val().beginsWith('https://')"
+        },
+        "teamBased": {
+          ".validate": "newData.isBoolean()"
         }
       }
     }

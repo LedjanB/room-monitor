@@ -57,7 +57,7 @@ const tm = {
   teamConfigs: [],
   items: [],
   assignments: [],
-  settings: { randomAssign: false, teamsWebhook: '' },
+  settings: { teamBased: false, teamsWebhook: '' },
   loaded: { ms: false, envs: false, items: false, assignments: false, teams: false },
   busy: false, // a Generate / Delete / Force Assign is running
   dialog: null, // what the open dialog is editing
@@ -199,7 +199,7 @@ function ensureSync() {
     });
     watch('testing/settings', snap => {
       const v = (snap.exists() && snap.val()) || {};
-      tm.settings = { randomAssign: v.randomAssign === true, teamsWebhook: typeof v.teamsWebhook === 'string' ? v.teamsWebhook : '' };
+      tm.settings = { teamBased: v.teamBased === true, teamsWebhook: typeof v.teamsWebhook === 'string' ? v.teamsWebhook : '' };
       changed();
     });
     watch('testing/teamConfigs', snap => {
@@ -1013,16 +1013,11 @@ function cardAssignments() {
     title: 'Testing Session Assignments',
     sub: esc(todayLabel()),
     actions: `
-      <button type="button" class="tm-btn outline icon" data-action="tm-teams-settings" title="Teams settings" aria-label="Teams settings">${I.cog}</button>
+      <button type="button" class="tm-btn outline icon" data-action="tm-teams-settings" title="Settings" aria-label="Settings">${I.cog}</button>
       <button type="button" class="tm-btn outline" data-action="tm-refresh" ${tm.busy ? 'disabled' : ''}>${I.refresh}Refresh &amp; Auto-Update</button>
       ${has ? `<button type="button" class="tm-btn outline text-blue" data-action="tm-share">${I.share}Copy &amp; Share</button>
       <button type="button" class="tm-btn outline text-blue" data-action="tm-post-teams">${I.send}Post to Teams</button>
       <button type="button" class="tm-btn outline text-red" data-action="tm-delete-assignments" ${tm.busy ? 'disabled' : ''}>${I.trash}Delete Assignments</button>` : ''}
-      <label class="tm-switch tm-random" title="When on, environments are shared out randomly and teams are ignored. Safety rules still apply.">
-        <input type="checkbox" data-action="tm-random-toggle" ${tm.settings.randomAssign ? 'checked' : ''} ${tm.busy ? 'disabled' : ''} />
-        <span class="tm-switch-ui" aria-hidden="true"></span>
-        <span>Random (ignore teams)</span>
-      </label>
       <button type="button" class="tm-btn grad-purple" data-action="tm-generate" ${tm.busy ? 'disabled' : ''}>${I.sparkles}${tm.busy ? 'Generating...' : 'Generate List'}</button>`,
     list: listAssignments,
   });
@@ -1112,7 +1107,7 @@ async function generate({ quiet = false } = {}) {
   changed();
   try {
     const { items, envs, ms } = algorithmInput();
-    const result = generateAssignments(items, envs, ms, { random: tm.settings.randomAssign });
+    const result = generateAssignments(items, envs, ms, { random: !tm.settings.teamBased });
     if (result.length) {
       const date = tm.date;
       const me = getAuthSession();
@@ -1208,8 +1203,15 @@ function teamsSettingsDialog() {
   tm.dialog = { type: 'teams' };
   openDialog({
     size: 'md',
-    title: 'Teams settings',
+    title: 'Settings',
     body: `
+      <label class="tm-switch">
+        <input type="checkbox" id="tmTeamBased" ${tm.settings.teamBased ? 'checked' : ''} />
+        <span class="tm-switch-ui" aria-hidden="true"></span>
+        <span>Assign environments by team</span>
+      </label>
+      <p class="tm-help">Off (default): Generate List shares environments out randomly, teams don’t matter. On: people of the same team are put together, like the old app. Either way, no one shares a microservice without a temp branch.</p>
+      <hr class="tm-hr" />
       <div class="tm-field">
         <label class="tm-label" for="tmTeamsHook">Workflow webhook URL</label>
         <input class="tm-input" id="tmTeamsHook" type="url" autocomplete="off" placeholder="https://..." value="${esc(tm.settings.teamsWebhook)}" />
@@ -1224,7 +1226,8 @@ function teamsSettingsDialog() {
 async function saveTeamsSettings() {
   const v = String(document.getElementById('tmTeamsHook')?.value || '').trim();
   if (v && !/^https:\/\/\S+$/.test(v)) { dialogError('The URL must start with https://'); return; }
-  await write({ 'settings/teamsWebhook': v || null }, v ? 'Teams webhook saved' : 'Teams webhook removed');
+  const teamBased = !!document.getElementById('tmTeamBased')?.checked;
+  await write({ 'settings/teamsWebhook': v || null, 'settings/teamBased': teamBased }, 'Settings saved');
 }
 
 /** The list as Teams lines, with who to mention. */
@@ -1582,13 +1585,6 @@ function onChange(event) {
     const n = document.querySelectorAll('[data-tm-ms]:checked').length;
     const c = document.getElementById('tmMsCount');
     if (c) c.textContent = `${n} selected`;
-    return;
-  }
-  if (t.dataset?.action === 'tm-random-toggle') {
-    if (!isAdminSession()) return;
-    const on = !!t.checked;
-    t.blur();
-    write({ 'settings/randomAssign': on }, on ? 'Random assignment on: teams are ignored' : 'Random assignment off', false);
     return;
   }
   if (t.id === 'tmForceEnv') {

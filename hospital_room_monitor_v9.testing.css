@@ -387,7 +387,7 @@ body #confirmModal .btn-primary.danger{background:#dc2626;}
   .tm-table{font-size:14px;}
 }
 /* Random toggle + env order arrows */
-.tm-random{font-size:14px;font-weight:500;white-space:nowrap;}
+
 .tm-tile-btns{display:inline-flex;align-items:center;gap:2px;flex-shrink:0;}
 .tm-tile-btns .tm-btn[disabled]{opacity:.3;cursor:default;}
 /* Post to Teams preview */
@@ -398,3 +398,4 @@ body #confirmModal .btn-primary.danger{background:#dc2626;}
 .tm-tp-list{margin:0;padding-left:20px;list-style:disc;}
 .tm-tp-at{color:#4f52b2;font-weight:600;}
 :root[data-theme="dark"] .tm-tp-at{color:#a5b4fc;}
+.tm-hr{border:none;border-top:1px solid var(--tm-border,#e5e5e5);margin:16px 0;}

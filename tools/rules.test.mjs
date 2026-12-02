@@ -145,11 +145,11 @@ await t('admin sets a user\'s team and display name; user cannot', async () => {
   await assertFails(update(ref(as('user1'), 'users/user1'), { team: 'RPM' }));
   await assertFails(update(ref(as('admin1'), 'users/user2'), { team: 'x'.repeat(61) }));
 });
-await t('settings (random, Teams webhook): admin only', async () => {
-  await assertSucceeds(update(ref(as('admin1'), 'testing/settings'), { randomAssign: true, teamsWebhook: 'https://example.invalid/hook' }));
+await t('settings (team-based, Teams webhook): admin only', async () => {
+  await assertSucceeds(update(ref(as('admin1'), 'testing/settings'), { teamBased: true, teamsWebhook: 'https://example.invalid/hook' }));
   await assertFails(get(ref(as('user1'), 'testing/settings')));
-  await assertFails(update(ref(as('user1'), 'testing/settings'), { randomAssign: true }));
-  await assertFails(update(ref(as('admin1'), 'testing/settings'), { randomAssign: 'yes' }));
+  await assertFails(update(ref(as('user1'), 'testing/settings'), { teamBased: true }));
+  await assertFails(update(ref(as('admin1'), 'testing/settings'), { teamBased: 'yes' }));
   await assertFails(update(ref(as('admin1'), 'testing/settings'), { teamsWebhook: 'http://plain' }));
   await assertFails(update(ref(as('admin1'), 'testing/settings'), { other: 1 }));
 });
