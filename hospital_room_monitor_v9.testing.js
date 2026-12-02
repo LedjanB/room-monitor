@@ -30,6 +30,7 @@ import {
   getAuthSession, isAdminSession, getAuthUsers, nameOf, subscribeUsersList,
   createUser, removeUser, setUserRole, updateUserProfile,
 } from './hospital_room_monitor_v9.auth.js';
+import { shellHeaderHTML } from './hospital_room_monitor_v9.shell.js';
 import { generateAssignments, workItemEnvUpdates, forceAssign, WAITING_ENV } from './hospital_room_monitor_v9.assign.js';
 
 const TZ = 'Europe/Belgrade';
@@ -248,25 +249,10 @@ export function renderTestingView() {
   ensureSync();
   const s = getAuthSession();
   const admin = isAdminSession();
-  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
-  const tool = (id, label) => `<button type="button" class="tm-tool${state.app === id ? ' active' : ''}" data-action="open-tool" data-tool="${id}" aria-pressed="${state.app === id}">${label}</button>`;
-  const header = `
-  <header class="tm-hdr">
-    <div class="tm-container tm-hdr-in">
-      <div class="tm-brand">
-        <button type="button" class="tm-logo-btn" data-action="open-tool" data-tool="home" title="Choose a tool" aria-label="Home: choose a tool"><img src="hellocare-logo.png" alt="HelloCare" class="tm-logo" /></button>
-        <div class="tm-brand-text">
-          <h1 class="tm-title">${admin ? 'Admin Dashboard' : 'User Dashboard'}</h1>
-          <p class="tm-welcome">Welcome, ${esc(nameOf(s))}${!admin && s?.team ? ` - ${esc(s.team)}` : ''}</p>
-        </div>
-      </div>
-      <div class="tm-hdr-right">
-        <div class="tm-tools" role="group" aria-label="Switch tool">${tool('testing', 'Testing Manager')}${tool('rooms', 'Room Monitor')}</div>
-        <button type="button" class="tm-btn outline icon" data-action="tm-theme" title="Toggle theme" aria-label="Toggle theme">${dark ? I.moon : I.sun}</button>
-        <button type="button" class="tm-btn outline tm-logout" data-action="do-logout">Logout</button>
-      </div>
-    </div>
-  </header>`;
+  const header = shellHeaderHTML({
+    title: admin ? 'Admin Dashboard' : 'User Dashboard',
+    welcome: `Welcome, ${esc(nameOf(s))}${!admin && s?.team ? ` - ${esc(s.team)}` : ''}`,
+  });
   if (!admin) {
     const noTeam = !s?.team
       ? `<div class="tm-banner">Your account has no team yet. Ask an admin to set it, because Generate List groups people by team.</div>`

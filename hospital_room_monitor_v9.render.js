@@ -5,6 +5,7 @@ import {
   nameOf,
 } from './hospital_room_monitor_v9.auth.js';
 import { renderTestingView } from './hospital_room_monitor_v9.testing.js';
+import { shellHeaderHTML, SHELL_ICONS } from './hospital_room_monitor_v9.shell.js';
 import {
   state,
   floors,
@@ -321,44 +322,38 @@ function toolSwitchHTML() {
 }
 
 export function renderHeader() {
-  // Room/device totals live in Edit floor now, not in the header.
+  // Same top bar as Testing Manager (the old app's header).
   const session = getAuthSession();
-  const isAdm = isAdminSession();
   const view = state.app;
-  const rooms = view === 'rooms';
-  const roleChip = session
-    ? `<span class="hdr-role-chip ${session.role === 'admin' ? 'admin' : 'user'}">${session.role === 'admin' ? 'Admin' : 'User'}</span>`
-    : '';
-  const unread = session ? getUnreadNotificationCount() : 0;
+  if (!session) return shellHeaderHTML({ signedIn: false });
+  if (view === 'home') return shellHeaderHTML({});
+  return shellHeaderHTML({
+    title: 'Room Monitor',
+    welcome: `Welcome, ${esc(nameOf(session))}`,
+    extras: `<button type="button" class="tm-btn outline icon" data-action="open-settings" title="Settings" aria-label="Settings">${SHELL_ICONS.settings}</button>`,
+  });
+}
 
-  return `<div class="hdr hdr-view-${view}">
-    <div class="hdr-left">
-      <button type="button" class="hdr-home" data-action="open-tool" data-tool="home" title="Choose a tool" aria-label="Home: choose a tool">
-        <span class="hdr-mark"></span>
-        <span class="hdr-title">${TOOL_TITLES[view] || TOOL_TITLES.rooms}</span>
-      </button>
-      ${session && view !== 'home' ? toolSwitchHTML() : ''}
-    </div>
-    <div class="hdr-right">
-      ${rooms ? `<div class="hdr-search-wrap">
-        <div class="hdr-search">
-          <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><circle cx="6" cy="6" r="4.5" stroke="white" stroke-width="1.6"/><path d="M9.5 9.5L13 13" stroke="white" stroke-width="1.6" stroke-linecap="round"/></svg>
-          <input type="text" placeholder="Search SN, device, room, note..." id="snSearchInput" />
-        </div>
+/** Room Monitor's own tools, in a bar under the header: search, Free Now,
+ *  recent activity and (admins) Users. */
+function renderRoomsToolbar() {
+  const session = getAuthSession();
+  if (!session) return '';
+  const unread = getUnreadNotificationCount();
+  const freeActive = state.searchFilters?.status === STATUS.FREE;
+  return `<div class="rm-toolbar">
+    <div class="hdr-search-wrap rm-search-wrap">
+      <div class="rm-search">
+        ${SHELL_ICONS.search}
+        <input type="text" placeholder="Search SN, device, room, note..." id="snSearchInput" aria-label="Search devices" />
       </div>
-      <button class="hdr-quick-btn${state.searchFilters?.status === STATUS.FREE ? ' active' : ''}" data-action="show-free-now" type="button" title="Show every free device across all floors">Free Now</button>` : ''}
-      <button class="hdr-theme-btn hdr-settings-btn" data-action="open-settings" type="button" title="Settings" aria-label="Settings"><svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M8 10.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z" stroke="currentColor" stroke-width="1.5"/><path d="M13.1 9.6l1.1.9-1.3 2.3-1.4-.5a5 5 0 0 1-1.4.8L9.9 14.5H7.3l-.3-1.4a5 5 0 0 1-1.4-.8l-1.4.5-1.3-2.3 1.1-.9a5 5 0 0 1 0-1.6l-1.1-.9 1.3-2.3 1.4.5a5 5 0 0 1 1.4-.8l.3-1.5h2.6l.3 1.5a5 5 0 0 1 1.4.8l1.4-.5 1.3 2.3-1.1.9a5 5 0 0 1 0 1.6z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg><span class="hdr-theme-lbl">Settings</span></button>
-      ${session ? `
-        ${rooms ? `<button class="hdr-bell-btn" data-action="open-notifications" type="button" title="Recent activity">
-          🔔<span class="hdr-bell-badge" id="notifBadge" ${unread === 0 ? 'hidden' : ''}>${unread > 99 ? '99+' : unread}</span>
-        </button>` : ''}
-        <div class="hdr-user-info">
-          <span class="hdr-username">${esc(nameOf(session))}</span>
-          ${roleChip}
-        </div>
-        ${isAdm && rooms ? `<button class="hdr-action-btn" data-action="open-user-mgmt" type="button">Users</button>` : ''}
-        <button class="hdr-action-btn signout" data-action="do-logout" type="button">Sign Out</button>
-      ` : ''}
+    </div>
+    <div class="rm-toolbar-right">
+      <button class="tm-btn outline rm-free${freeActive ? ' active' : ''}" data-action="show-free-now" type="button" title="Show every free device across all floors">${SHELL_ICONS.free}Free Now</button>
+      <button class="tm-btn outline rm-bell" data-action="open-notifications" type="button" title="Recent activity" aria-label="Recent activity">
+        ${SHELL_ICONS.bell}<span class="rm-bell-lbl">Activity</span><span class="hdr-bell-badge" id="notifBadge" ${unread === 0 ? 'hidden' : ''}>${unread > 99 ? '99+' : unread}</span>
+      </button>
+      ${isAdminSession() ? `<button class="tm-btn outline" data-action="open-user-mgmt" type="button">${SHELL_ICONS.users}Users</button>` : ''}
     </div>
   </div>`;
 }
@@ -373,7 +368,6 @@ export function renderHome() {
   return `<main class="home-wrap">
     <div class="home-head">
       <h1 class="home-title">Hi${first ? `, ${esc(first)}` : ''}</h1>
-      <p class="home-sub">What do you want to open?</p>
     </div>
     <div class="home-cards">
       <button type="button" class="home-card" data-action="open-tool" data-tool="testing">
@@ -389,7 +383,6 @@ export function renderHome() {
         <span class="home-card-go">Open Room Monitor →</span>
       </button>
     </div>
-    <p class="home-hint">You can switch any time with the buttons at the top.</p>
   </main>`;
 }
 
@@ -461,6 +454,7 @@ export function handleSearch(value) {
   }
 
   sr.classList.add('open');
+  placeSearchResults(sr);
   const chips = [];
   if (q) chips.push(`Search: ${value.trim()}`);
   if (floorId !== 'all') chips.push(`Floor: ${floors.find(f => f.id === floorId)?.name || floorId}`);
@@ -539,6 +533,21 @@ export function handleSearch(value) {
   }).join('');
 
   list.innerHTML = `<div class="sr-count">${results.length} result${results.length === 1 ? '' : 's'}</div>` + rows;
+}
+
+/** Desktop: drop the results panel right under the search box. Phones
+ *  keep the bottom sheet from the stylesheet. */
+function placeSearchResults(sr) {
+  const input = document.getElementById('snSearchInput');
+  if (!input || window.innerWidth <= 720) {
+    sr.style.top = ''; sr.style.left = ''; sr.style.right = ''; sr.style.width = '';
+    return;
+  }
+  const box = (input.closest('.rm-search') || input).getBoundingClientRect();
+  sr.style.top = `${Math.round(box.bottom + 8)}px`;
+  sr.style.left = `${Math.round(box.left)}px`;
+  sr.style.right = 'auto';
+  sr.style.width = `${Math.round(Math.max(400, Math.min(box.width, 560)))}px`;
 }
 
 export function clearSearch() {
@@ -1447,12 +1456,9 @@ export function renderLogin(errorMsg = '') {
   const app = document.getElementById('app');
   if (!app) return;
   app.innerHTML = `
-    <div class="auth-screen">
-      <div class="auth-brand">
-        <div class="hdr-mark"></div>
-        <span class="auth-brand-name">Hellocare</span>
-      </div>
+    <div class="auth-screen tm-page">
       <div class="auth-card">
+        <img src="hellocare-logo.png" alt="HelloCare" class="auth-logo" />
         <h1 class="auth-title">Sign In</h1>
         <p class="auth-sub">One sign in for Room Monitor and Testing Manager.</p>
         ${errorMsg ? `<div class="auth-error-banner">${esc(errorMsg)}</div>` : ''}
@@ -1478,12 +1484,9 @@ export function renderSetup(errorMsg = '') {
   const app = document.getElementById('app');
   if (!app) return;
   app.innerHTML = `
-    <div class="auth-screen">
-      <div class="auth-brand">
-        <div class="hdr-mark"></div>
-        <span class="auth-brand-name">Hellocare</span>
-      </div>
+    <div class="auth-screen tm-page">
       <div class="auth-card">
+        <img src="hellocare-logo.png" alt="HelloCare" class="auth-logo" />
         <h1 class="auth-title">Create Admin Account</h1>
         <p class="auth-sub">No accounts exist yet. Set up the first admin account to get started.</p>
         ${errorMsg ? `<div class="auth-error-banner">${esc(errorMsg)}</div>` : ''}
@@ -1591,7 +1594,7 @@ export function render() {
   document.body.dataset.app = view;
   document.body.classList.toggle('viewer', !isAdminSession());
   if (view === 'home') {
-    app.innerHTML = renderHeader() + renderHome();
+    app.innerHTML = `<div class="tm-page home">${renderHeader()}${renderHome()}</div>`;
     activePanelDeviceId = null;
     return;
   }
@@ -1601,7 +1604,7 @@ export function render() {
     activePanelDeviceId = null;
     return;
   }
-  app.innerHTML = renderHeader() + (state.currentRoom ? renderRoom(state.currentRoom) : renderCorridor());
+  app.innerHTML = `<div class="tm-page rm">${renderHeader()}<main class="rm-main">${renderRoomsToolbar()}${state.currentRoom ? renderRoom(state.currentRoom) : renderCorridor()}</main></div>`;
   if (state.currentRoom) {
     setTimeout(initDrag, 40);
     setTimeout(updateSelectedDeviceVisual, 50);
