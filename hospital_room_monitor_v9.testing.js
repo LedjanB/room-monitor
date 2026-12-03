@@ -1457,13 +1457,14 @@ function listAssignments() {
   if (!tm.assignments.length) {
     return `<div class="tm-empty-big">${I.sparklesBig}<p class="tm-empty-title">No assignments yet</p><p class="tm-empty-sub">Click "Generate List" to create today's assignments</p></div>`;
   }
-  return `<div class="tm-envs">${grouped().map(([env, rows]) => {
+  const admin = isAdminSession();
+  return `<div class="${admin ? 'tm-envs tm-envs-admin' : 'tm-envs'}">${grouped().map(([env, rows]) => {
     const waiting = env === WAITING_ENV;
     return `<section class="tm-env${waiting ? ' waiting' : ''}">
       <header class="tm-env-hdr"><h3>${esc(env)}</h3><p>${rows.length} person(s)</p></header>
       <div class="tm-table-wrap"><table class="tm-table tm-env-table">
-        <colgroup><col class="c-user"><col class="c-team"><col class="c-item"><col class="c-ms"><col class="c-status"></colgroup>
-        <thead><tr><th>User</th><th>Team</th><th>Work Item</th><th>Microservices</th><th>${waiting ? 'Force Assign' : 'Status'}</th></tr></thead>
+        <colgroup><col class="c-user"><col class="c-team"><col class="c-item"><col class="c-ms"><col class="c-status">${admin ? '<col class="c-edit">' : ''}</colgroup>
+        <thead><tr><th>User</th><th>Team</th><th>Work Item</th><th>Microservices</th><th>${waiting ? 'Force Assign' : 'Status'}</th>${admin ? '<th class="right">Edit</th>' : ''}</tr></thead>
         <tbody>${rows.map(a => {
           const idx = tm.assignments.indexOf(a);
           const status = waiting
@@ -1475,11 +1476,21 @@ function listAssignments() {
             <td class="strong">${esc(a.work_item_name)}</td>
             <td><div class="tm-chips">${a.microservices.map(m => `<span class="tm-chip purple">${esc(m)}</span>`).join('')}</div></td>
             <td><div class="tm-status">${status}</div></td>
+            ${admin ? `<td class="right">${editFromAssignment(a)}</td>` : ''}
           </tr>`;
         }).join('')}</tbody>
       </table></div>
     </section>`;
   }).join('')}</div>`;
+}
+
+/** Pencil for an assignment row: opens the work item it came from.
+ *  Split rows ("X (FE)" / "X (BE)") point to the same work item. */
+function editFromAssignment(a) {
+  const base = String(a.work_item_name || '').replace(/ \((FE|BE)\)$/, '');
+  const it = tm.items.find(i => i.user_id === a.user_id && i.work_item_name === base);
+  if (!it) return '';
+  return `<button type="button" class="tm-btn ghost sm" data-action="tm-edit-item" data-id="${esc(it.id)}" title="Edit ${esc(base)}" aria-label="Edit ${esc(base)}">${I.pencil}</button>`;
 }
 
 function algorithmInput() {

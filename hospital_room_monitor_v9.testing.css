@@ -41,7 +41,7 @@
 
 /* ── Chooser ───────────────────────────────────────────────────── */
 .home-wrap{max-width:880px;margin:0 auto;padding:clamp(32px,7vh,72px) 20px 48px;}
-.home-head{margin-bottom:26px;}
+.home-head{margin-bottom:26px;text-align:center;}
 .home-title{font-size:clamp(28px,4vw,38px);font-weight:800;letter-spacing:-.02em;line-height:1.1;}
 .home-sub{font-size:16px;font-weight:600;color:var(--text3);margin-top:6px;}
 .home-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;}
@@ -171,7 +171,7 @@
 .tm-card-hdr.blue{background:linear-gradient(to right,#eff6ff,#ecfeff);}
 .tm-card-hdr.green{background:linear-gradient(to right,#f0fdf4,#f0fdfa);}
 .tm-card-hdr.purple{background:linear-gradient(to right,#faf5ff,#fdf2f8);}
-:root[data-theme="dark"] .tm-card-hdr.blue,:root[data-theme="dark"] .tm-card-hdr.purple{background:linear-gradient(to right,#334155,#475569);}
+:root[data-theme="dark"] .tm-card-hdr.blue,:root[data-theme="dark"] .tm-card-hdr.purple,:root[data-theme="dark"] .tm-card-hdr.green{background:linear-gradient(to right,#334155,#475569);}
 .tm-card-title{font-size:20px;line-height:28px;font-weight:700;letter-spacing:-.025em;color:var(--tm-fg);}
 .tm-card-sub{font-size:14px;line-height:20px;color:var(--tm-text2);margin-top:4px;}
 .tm-card-actions{display:flex;gap:8px;flex-wrap:wrap;}
@@ -237,6 +237,7 @@
 :root[data-theme="dark"] .tm-chip.orange{background:rgba(124,45,18,.5);color:#fdba74;}
 :root[data-theme="dark"] .tm-chip.yellow{background:rgba(113,63,18,.5);color:#fde047;}
 :root[data-theme="dark"] .tm-chip.amber{background:rgba(120,53,15,.5);color:#fcd34d;}
+:root[data-theme="dark"] .tm-chip.gray{background:rgba(51,65,85,.7);color:#cbd5e1;}
 .tm-note-btn{cursor:pointer;}
 .tm-note-btn:hover{filter:brightness(.97);}
 
@@ -276,6 +277,8 @@
 .tm-env-table col.c-item{width:27%;}
 .tm-env-table col.c-ms{width:26%;}
 .tm-env-table col.c-status{width:18%;}
+.tm-env-table col.c-edit{width:64px;}
+.tm-envs-admin .tm-env-table col.c-item{width:24%;}
 .tm-env-table td{overflow-wrap:anywhere;}
 .tm-status{display:flex;flex-direction:column;align-items:flex-start;gap:4px;}
 .tm-conflicts{font-size:12px;line-height:16px;color:#dc2626;}

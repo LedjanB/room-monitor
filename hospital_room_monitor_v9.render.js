@@ -383,13 +383,11 @@ export function renderHome() {
         <span class="home-icon testing">${HOME_ICON_TESTING}</span>
         <span class="home-card-title">Testing Manager</span>
         <span class="home-card-text">Today's work items and which test environment each one gets.</span>
-        <span class="home-card-go">Open Testing Manager →</span>
       </button>
       <button type="button" class="home-card" data-action="open-tool" data-tool="rooms">
         <span class="home-icon rooms">${HOME_ICON_ROOMS}</span>
         <span class="home-card-title">Room Monitor</span>
         <span class="home-card-text">Rooms, devices and who is using what right now.</span>
-        <span class="home-card-go">Open Room Monitor →</span>
       </button>
     </div>
   </main>`;
