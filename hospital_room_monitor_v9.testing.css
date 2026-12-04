@@ -444,3 +444,5 @@ body #confirmModal .btn-primary.danger{background:#dc2626;}
 .tm-combo-opt[hidden]{display:none;}
 .tm-combo-empty{margin:0;padding:10px;font-size:13px;opacity:.6;}
 :root[data-theme="dark"] .tm-combo-list{background:#1e293b;border-color:#334155;}
+.tm-hint{margin:6px 0 0;font-size:13px;color:var(--tm-text2);}
+.tm-hint b{color:var(--tm-fg);}

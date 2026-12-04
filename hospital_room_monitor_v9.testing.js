@@ -1180,12 +1180,13 @@ function itemDialog(id) {
         </select>
       </div>
       ${admin ? `<div class="tm-field">
-        <label class="tm-label" for="tmItemEnv">Environment (optional)</label>
+        <label class="tm-label" for="tmItemEnv">Put in environment (optional)</label>
         <select class="tm-input tm-select" id="tmItemEnv">
-          <option value="none">None</option>
-          ${tm.envs.map(e => `<option value="${esc(e.name)}" ${env === e.name ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}
+          <option value="none">Auto (the tool picks)</option>
+          ${envListOrder().map(n => `<option value="${esc(n)}" ${env === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}
           ${env !== 'none' && !tm.envs.some(e => e.name === env) ? `<option value="${esc(env)}" selected>${esc(env)} (deleted)</option>` : ''}
         </select>
+        ${it ? `<p class="tm-hint">${it.assigned_environment ? `Now in: <b>${esc(it.assigned_environment)}</b>` : 'Not in the list yet'}</p>` : ''}
       </div>` : ''}
       <div class="tm-field">
         <label class="tm-label" for="tmItemComments">Comments (optional)${admin ? '' : ' - Request specific environment here'}</label>
@@ -1337,10 +1338,10 @@ async function saveItem() {
       if (!u) { dialogError('Assigned user not found'); return; }
       const moved = { ...it, work_item_name, microservices, can_temp_branch, can_temp_with_qa, priority, comments,
         environment, user_id: u.id, user_name: nameOf(u), team_name: u.team || '', date: tm.date };
-      await write({ [base]: null, [`workItems/${tm.date}/${u.id}/${id}`]: moved }, 'Work item updated successfully!');
+      if (await write({ [base]: null, [`workItems/${tm.date}/${u.id}/${id}`]: moved }, 'Work item updated successfully!')) autoRegen();
       return;
     }
-    await write(patch, 'Work item updated successfully!');
+    if (await write(patch, 'Work item updated successfully!')) autoRegen();
     return;
   }
 
@@ -1469,7 +1470,7 @@ function listAssignments() {
           const idx = tm.assignments.indexOf(a);
           const status = waiting
             ? `<button type="button" class="tm-btn outline sm orange" data-action="tm-force" data-index="${idx}">${I.alert}Force Assign</button>`
-            : `${a.is_temp_branch ? '<span class="tm-chip pill amber">Temp Branch</span>' : ''}${a.conflicts.length ? `<div class="tm-conflicts">Conflicts: ${esc(a.conflicts.join(', '))}</div>` : ''}`;
+            : statusCell(a);
           return `<tr>
             <td>${esc(a.user_name)}</td>
             <td><span class="tm-chip blue">${esc(a.team_name || '')}</span></td>
@@ -1482,6 +1483,15 @@ function listAssignments() {
       </table></div>
     </section>`;
   }).join('')}</div>`;
+}
+
+/** Status cell: admin picks as a blue chip, real clashes in red. */
+function statusCell(a) {
+  const notes = a.conflicts.filter(c => ADMIN_NOTES.has(c));
+  const real = a.conflicts.filter(c => !ADMIN_NOTES.has(c));
+  return `${notes.map(n => `<span class="tm-chip pill blue">${n === 'Force assigned by Admin' ? 'Force assigned' : 'Set by admin'}</span>`).join('')}`
+    + `${a.is_temp_branch ? '<span class="tm-chip pill amber">Temp Branch</span>' : ''}`
+    + `${real.length ? `<div class="tm-conflicts">Conflicts: ${esc(real.join(', '))}</div>` : ''}`;
 }
 
 /** Pencil for an assignment row: opens the work item it came from.
@@ -1518,7 +1528,7 @@ function dayRng(date) {
   };
 }
 
-async function generate({ quiet = false } = {}) {
+async function generate({ quiet = false, silent = false } = {}) {
   if (tm.busy) return;
   if (!tm.loaded.items || !tm.loaded.envs || !tm.loaded.ms) { toast('Still loading, try again in a second.', 'info'); return; }
   tm.busy = true;
@@ -1538,13 +1548,22 @@ async function generate({ quiet = false } = {}) {
       }
       await update(ref(db, 'testing'), updates);
     }
-    if (!quiet || result.length) toast(`Assignments generated successfully! ${result.length} assignment(s)`);
+    if (silent) toast('List updated');
+    else if (!quiet || result.length) toast(`Assignments generated successfully! ${result.length} assignment(s)`);
   } catch (e) {
     fail(e, 'Error generating assignments — check your connection and try again.');
   } finally {
     tm.busy = false;
     changed();
   }
+}
+
+/** After an admin edit: if today's list exists, rebuild it so the change
+ *  shows right away. Everyone else keeps their env (sticky). */
+function autoRegen() {
+  if (!isAdminSession() || !tm.assignments.length) return;
+  // Wait a moment so the saved work item arrives before rebuilding.
+  setTimeout(() => generate({ quiet: true, silent: true }), 400);
 }
 
 function refreshAssignments() {
