@@ -1659,7 +1659,7 @@ function teamsSettingsDialog() {
         <span class="tm-switch-ui" aria-hidden="true"></span>
         <span>Assign environments by team</span>
       </label>
-      <p class="tm-help">Off (default): Generate List shares environments out randomly and teams don’t matter, so anyone who allows temp branches can share an env with anyone else who does. On: people of the same team are put together, like the old app. Either way, no one shares a microservice without a temp branch.</p>
+      <p class="tm-help">Either way, environments fill from the top of the list: each person goes into the first env where none of their microservices clash with anyone already there, and the next env is only used when every one above clashes. Off (default): people are placed in a random order and teams don’t matter. On: people of the same team are put together first, like the old app. No one shares a microservice without a temp branch.</p>
       <hr class="tm-hr" />
       <div class="tm-field">
         <label class="tm-label" for="tmTeamsHook">Workflow webhook URL</label>

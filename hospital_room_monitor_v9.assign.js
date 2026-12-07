@@ -316,22 +316,41 @@ function generateCore(workItems, environments, microservices, opts = {}) {
         if (!cr.hasConflict) { assign(env, existing); break; }
         if (!cr.hasDifferentTeamConflict && cr.canResolveWithSameTeamTemp) { assign(env, existing, cr); break; }
       }
-      // an empty -second env
-      if (!assigned) {
-        for (const env of order(secondEnvs)) {
-          const existing = envAssignments.get(env.id);
-          if (!existing.length) { assign(env, existing); break; }
+      if (legacy) {
+        // an empty -second env
+        if (!assigned) {
+          for (const env of order(secondEnvs)) {
+            const existing = envAssignments.get(env.id);
+            if (!existing.length) { assign(env, existing); break; }
+          }
         }
-      }
-      // any -second env without a cross-team conflict
-      if (!assigned) {
-        for (const env of order(secondEnvs)) {
-          const existing = envAssignments.get(env.id);
-          if (!existing.length) continue;
-          const cr = checkConflicts(item, existing, selectedMsIds);
-          if (!cr.hasConflict) { assign(env, existing); break; }
-          if (cr.hasDifferentTeamConflict) continue;
-          if (cr.canResolveWithSameTeamTemp) { assign(env, existing, cr); break; }
+        // any -second env without a cross-team conflict
+        if (!assigned) {
+          for (const env of order(secondEnvs)) {
+            const existing = envAssignments.get(env.id);
+            if (!existing.length) continue;
+            const cr = checkConflicts(item, existing, selectedMsIds);
+            if (!cr.hasConflict) { assign(env, existing); break; }
+            if (cr.hasDifferentTeamConflict) continue;
+            if (cr.canResolveWithSameTeamTemp) { assign(env, existing, cr); break; }
+          }
+        }
+      } else {
+        // Fill from the top: the first -second env (in list order) where
+        // nothing clashes, empty or not.
+        if (!assigned) {
+          for (const env of secondEnvs) {
+            const existing = envAssignments.get(env.id);
+            if (!checkConflicts(item, existing, selectedMsIds).hasConflict) { assign(env, existing); break; }
+          }
+        }
+        // Only then a temp branch with the same team.
+        if (!assigned) {
+          for (const env of secondEnvs) {
+            const existing = envAssignments.get(env.id);
+            const cr = checkConflicts(item, existing, selectedMsIds);
+            if (!cr.hasDifferentTeamConflict && cr.canResolveWithSameTeamTemp) { assign(env, existing, cr); break; }
+          }
         }
       }
     }
@@ -346,8 +365,17 @@ function generateCore(workItems, environments, microservices, opts = {}) {
     }
 
     // STRATEGY 2: regular environments.
-    // 1. where ONLY the same team is
-    for (const env of random ? [] : regularEnvs) {
+    // Fill from the top (not legacy): the first env in list order where none
+    // of this item's microservices clash with anyone already there, empty or
+    // not. Envs further down are only used when every one above clashes.
+    if (!legacy) {
+      for (const env of regularEnvs) {
+        const existing = envAssignments.get(env.id);
+        if (!checkConflicts(item, existing, selectedMsIds).hasConflict) { assign(env, existing); break; }
+      }
+    }
+    // 1. where ONLY the same team is (a temp branch, if it clashes)
+    for (const env of random || assigned ? [] : regularEnvs) {
       const existing = envAssignments.get(env.id);
       if (!existing.length) continue;
       if (!existing.every(e => e.team_name === item.team_name)) continue;
@@ -443,7 +471,7 @@ function generateCore(workItems, environments, microservices, opts = {}) {
       return true;
     }
     if (!assigned && hasMixed && secondEnvs.length) {
-      for (const secEnv of order(secondEnvs)) {
+      for (const secEnv of legacy ? order(secondEnvs) : secondEnvs) {
         if (trySplit(secEnv)) { assigned = true; break; }
       }
     }
