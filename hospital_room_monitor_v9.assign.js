@@ -100,6 +100,11 @@ function generateCore(workItems, environments, microservices, opts = {}) {
     return a;
   };
   const order = list => (random ? shuffled(list) : list);
+  // Packed random fill: envs that already have people come first (random
+  // order), empty envs after them (random order). So people share an env
+  // whenever nothing clashes, and any env can be the one that gets used.
+  const packed = list => shuffled(list.filter(e => envAssignments.get(e.id).length))
+    .concat(shuffled(list.filter(e => !envAssignments.get(e.id).length)));
 
   const regularEnvs = environments.filter(e => !e.is_second);
   const secondEnvs = environments.filter(e => e.is_second);
@@ -336,10 +341,10 @@ function generateCore(workItems, environments, microservices, opts = {}) {
           }
         }
       } else {
-        // Random fill: a random -second env where nothing clashes, empty
-        // or not.
+        // Packed random fill: a used -second env where nothing clashes,
+        // else a random empty one.
         if (!assigned) {
-          for (const env of shuffled(secondEnvs)) {
+          for (const env of packed(secondEnvs)) {
             const existing = envAssignments.get(env.id);
             if (!checkConflicts(item, existing, selectedMsIds).hasConflict) { assign(env, existing); break; }
           }
@@ -365,11 +370,11 @@ function generateCore(workItems, environments, microservices, opts = {}) {
     }
 
     // STRATEGY 2: regular environments.
-    // Random fill (not legacy): a random env where none of this item's
-    // microservices clash with anyone already there, empty or not. Any env,
-    // top or bottom, can get it.
+    // Packed random fill (not legacy): a random env that already has people
+    // and where none of this item's microservices clash; only if there is
+    // none, a random empty env. Any env, top or bottom, can get it.
     if (!legacy) {
-      for (const env of shuffled(regularEnvs)) {
+      for (const env of packed(regularEnvs)) {
         const existing = envAssignments.get(env.id);
         if (!checkConflicts(item, existing, selectedMsIds).hasConflict) { assign(env, existing); break; }
       }
