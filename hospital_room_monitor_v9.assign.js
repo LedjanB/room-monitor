@@ -336,17 +336,17 @@ function generateCore(workItems, environments, microservices, opts = {}) {
           }
         }
       } else {
-        // Fill from the top: the first -second env (in list order) where
-        // nothing clashes, empty or not.
+        // Random fill: a random -second env where nothing clashes, empty
+        // or not.
         if (!assigned) {
-          for (const env of secondEnvs) {
+          for (const env of shuffled(secondEnvs)) {
             const existing = envAssignments.get(env.id);
             if (!checkConflicts(item, existing, selectedMsIds).hasConflict) { assign(env, existing); break; }
           }
         }
         // Only then a temp branch with the same team.
         if (!assigned) {
-          for (const env of secondEnvs) {
+          for (const env of shuffled(secondEnvs)) {
             const existing = envAssignments.get(env.id);
             const cr = checkConflicts(item, existing, selectedMsIds);
             if (!cr.hasDifferentTeamConflict && cr.canResolveWithSameTeamTemp) { assign(env, existing, cr); break; }
@@ -365,11 +365,11 @@ function generateCore(workItems, environments, microservices, opts = {}) {
     }
 
     // STRATEGY 2: regular environments.
-    // Fill from the top (not legacy): the first env in list order where none
-    // of this item's microservices clash with anyone already there, empty or
-    // not. Envs further down are only used when every one above clashes.
+    // Random fill (not legacy): a random env where none of this item's
+    // microservices clash with anyone already there, empty or not. Any env,
+    // top or bottom, can get it.
     if (!legacy) {
-      for (const env of regularEnvs) {
+      for (const env of shuffled(regularEnvs)) {
         const existing = envAssignments.get(env.id);
         if (!checkConflicts(item, existing, selectedMsIds).hasConflict) { assign(env, existing); break; }
       }
@@ -471,7 +471,7 @@ function generateCore(workItems, environments, microservices, opts = {}) {
       return true;
     }
     if (!assigned && hasMixed && secondEnvs.length) {
-      for (const secEnv of legacy ? order(secondEnvs) : secondEnvs) {
+      for (const secEnv of legacy ? order(secondEnvs) : shuffled(secondEnvs)) {
         if (trySplit(secEnv)) { assigned = true; break; }
       }
     }
