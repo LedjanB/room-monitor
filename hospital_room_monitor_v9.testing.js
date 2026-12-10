@@ -1783,7 +1783,21 @@ async function share() {
     const tagged = new Set(shareGroups().flatMap(g => g.lines.filter(l => l.tag).map(l => l.tag.id))).size;
     toast(tagged ? `Copied! Paste it in Teams; ${tagged} ${tagged === 1 ? 'person' : 'people'} will be tagged.` : 'Assignments copied to clipboard!');
   } catch (e) {
-    // Fallback for browsers that block the clipboard API.
+    // Fallback for browsers that block the clipboard API. The copy event
+    // also puts the rich version (tags, bullets) on the clipboard; if the
+    // browser ignores that, the plain text from the textarea is copied.
+    let html = '';
+    try { html = shareHTML(); } catch (err) { html = ''; }
+    let rich = false;
+    const onCopy = ev => {
+      if (!html || !ev.clipboardData) return;
+      try {
+        ev.clipboardData.setData('text/html', html);
+        ev.clipboardData.setData('text/plain', text);
+        ev.preventDefault();
+        rich = true;
+      } catch (err) { rich = false; }
+    };
     const ta = document.createElement('textarea');
     ta.value = text;
     ta.setAttribute('readonly', '');
@@ -1792,9 +1806,14 @@ async function share() {
     document.body.appendChild(ta);
     ta.select();
     let ok = false;
+    document.addEventListener('copy', onCopy, true);
     try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+    document.removeEventListener('copy', onCopy, true);
     ta.remove();
-    toast(ok ? 'Assignments copied to clipboard!' : 'Failed to copy to clipboard', ok ? 'success' : 'error');
+    const tagged = rich ? new Set(shareGroups().flatMap(g => g.lines.filter(l => l.tag).map(l => l.tag.id))).size : 0;
+    toast(!ok ? 'Failed to copy to clipboard'
+      : tagged ? `Copied! Paste it in Teams; ${tagged} ${tagged === 1 ? 'person' : 'people'} will be tagged.`
+      : 'Assignments copied to clipboard!', ok ? 'success' : 'error');
   }
 }
 
